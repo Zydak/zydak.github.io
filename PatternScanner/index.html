@@ -367,7 +367,7 @@
                 </p>
 
                 <p>
-                    Tho since I already did the work of vectorizing it, here's how I did that, maybe you'll get different numbers than me :p. So here's a chapter on that, feel free to skip it if you don't care.
+                    Tho since I already did the work of vectorizing it, here's how I did that, maybe you'll get different numbers than me. So here's a chapter on that, feel free to skip it if you don't care.
                 </p>
 
                 <p>
@@ -723,7 +723,7 @@
                 <h2>AVX2</h2>
 
                 <p>
-                    Last optimization is optionally using AVX2 instead of SSE2. AVX2 has 32 byte registers instead of 16 byte ones that SSE2 has. It's definitely worth switching because the changes to the code are super small. Literally change SSE2 instruction to their exact equivalent in AVX2, change 16 to 32 everywhere, if you're using rust also add <code>#[target_feature(enable = "avx2")]</code> to the function, that's it, I won't be going over that here since like... cmon :p Tho it's still worth keeping the SSE2 version because AVX2 is not supported on older CPUs. If you want to go even further you can use AVX512, it uses 64 byte registers, but this one is unsupported even on my CPU so I can't really test that.
+                    Last optimization is optionally using AVX2 instead of SSE2. AVX2 has 32 byte registers instead of 16 byte ones that SSE2 has. It's definitely worth switching because the changes to the code are super small. Literally change SSE2 instruction to their exact equivalent in AVX2, change 16 to 32 everywhere, if you're using rust also add <code>#[target_feature(enable = "avx2")]</code> to the function, that's it, so I won't be going over that here. Tho it's still worth keeping the SSE2 version because AVX2 is not supported on older CPUs. If you want to go even further you can use AVX512, it uses 64 byte registers, but this one is unsupported even on my CPU so I can't really test that.
                 </p>
             </section>
 
@@ -740,17 +740,17 @@
                         <tr><th>Method</th><th>Time</th><th>Throughput</th><th>Speedup vs Naive</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td>Naive</td><td>142.3ms</td><td>1.02 GB/s</td><td>1.0x</td></tr>
-                        <tr><td>SSE2, 1 anchor</td><td>29.4ms</td><td>4.98 GB/s</td><td>4.8x</td></tr>
-                        <tr><td>SSE2, 2 anchors</td><td>20.6ms</td><td>7.22 GB/s</td><td>6.8x</td></tr>
-                        <tr><td>AVX2, 1 anchor</td><td>24.6ms</td><td>6.01 GB/s</td><td>5.7x</td></tr>
-                        <tr><td>AVX2, 2 anchors</td><td>13.1ms</td><td>11.10 GB/s</td><td>10.8x</td></tr>
+                        <tr><td>Naive</td><td>147.1ms</td><td>0.98 GB/s</td><td>1.0x</td></tr>
+                        <tr><td>SSE2, 1 anchor</td><td>30.5 ms</td><td>4.72 GB/s</td><td>4.8x</td></tr>
+                        <tr><td>SSE2, 2 anchors</td><td>20.9 ms</td><td>6.88 GB/s</td><td>7.0x</td></tr>
+                        <tr><td>AVX2, 1 anchor</td><td>24.6 ms</td><td>5.85 GB/s</td><td>6.0x</td></tr>
+                        <tr><td>AVX2, 2 anchors</td><td>13.2 ms</td><td>10.88 GB/s</td><td>11.1x</td></tr>
                     </tbody>
                 </table>
                 </div>
 
                 <p>
-                    Additionally I tested it on my old ass laptop with Intel Celeron N3450 1.1GHz and 8 GB of DDR3. Sample was exactly the same as for my main PC. Tho the laptop being old doesn't support AVX2, so only SSE2 here :p
+                    Additionally I tested it on my old ass laptop with Intel Celeron N3450 1.1GHz and 8 GB of DDR3. Sample was exactly the same as for my main PC. Tho the laptop being old doesn't support AVX2, so only SSE2 here.
                 </p>
 
                 <div style="overflow-x: auto">
@@ -821,11 +821,11 @@
                 </div>
 
                 <p>
-                    After simply replacing lambda with this function we're golden. We're down to 9ms average on AVX2, which means almost 16 GB/s of throughput! Look at that beautiful loop now, every param for the <code>handle_hits</code> is guarded with that <code>jz</code> at <code>0x1B51B</code>. And most importantly we have a whopping 0 writes to stack during the outer loop, there are also far less operations, we only do work that is needed for outer loop to function, everything that's needed for verify got moved after that guard. There are still some stack loads which I'm not really sure how to optimize out or whether it's even possible honestly. I do not have that much knowledge about compilers sadly :/
+                    After simply replacing lambda with this function we're golden. We're down to 9ms average on AVX2, which means almost 16 GB/s of throughput, kinda insane if you ask me. Look at that loop now, every param for the <code>handle_hits</code> is guarded with that <code>jz</code> at <code>0x1B51B</code>. And most importantly we have a whopping 0 writes to stack during the outer loop, there are also far less operations, we only do work that is needed for outer loop to function, everything that's needed for verify got moved after that guard. There are still some stack loads which I'm not really sure how to optimize out or whether it's even possible honestly. I do not have that much knowledge about compilers sadly :/
                 </p>
 
                 <p>
-                    So that one was easy, we got almost 4ms just by placing 2 attributes on a function. But next one is even easier. It's memory prefetch, of course CPU has it's own built in memory prefetcher, but I'm really no expert here as to say why exactly isn't it prefetching me my precious memory, iirc the prefetcher is forbidden from crossing page boundaries? Which are 4KB, so our 145MB sample crosses the boundary around 36k times in less than 10ms now :p. It's either that or we're just going too fast for it to catch up. Anyway calling <code>_mm_prefetch</code> into L1 cache with 2KB offset seems to do the trick. I'm not sure why exactly L1 and why exactly 2KB offset, I'm not the expert here exactly, I tested all caches and different offsets and this one seems to work the fastest. Calling that at the top of the loop takes us down to 7.6ms, which is 19GB/s!
+                    So that one was easy, we got almost 4ms just by placing 2 attributes on a function. But next one is even easier. It's memory prefetch, of course CPU has it's own built in memory prefetcher, but I'm really no expert here as to say why the fuck isn't it prefetching me my memory, iirc the prefetcher is forbidden from crossing page boundaries? Which are 4KB, so our 145MB sample crosses the boundary around 36k times in less than 10ms now. It's either that or we're just going too fast for it to catch up. Anyway, calling <code>_mm_prefetch</code> into L1 cache with 2KB offset seems to do the trick. I'm not sure why exactly L1 and why exactly 2KB offset, I'm not the expert here exactly, I just tested all caches and different offsets and this one seemed to work the fastest. Calling that at the top of the loop takes us down to 7.6ms, which is 19GB/s, another 2ms down.
                 </p>
 
 <div class="highlight"><pre><span></span><span class="n">_mm_prefetch</span><span class="p">::</span><span class="o">&lt;</span><span class="n">_MM_HINT_T0</span><span class="o">&gt;</span><span class="p">(</span><span class="n">code</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">2048</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="kt">i8</span><span class="p">);</span>
@@ -975,11 +975,11 @@
             </p>
 
             <p>
-                Doing that takes us down to 6.2ms, that's 24GB/s of throughput, and that's the point where I ran out of ideas on how to optimize this even further, maybe there's a way not to reload the anchor vecs from stack on every iteration? I have no clue. Anyway 6.2ms is more than enough for me, it got almost 2x faster compared to the normal double anchor which I'm really happy with. To be honest I'm not exactly sure whether I'm not just memory bound at this point. I ran some tools like <code>sysbench</code>, <code>tinymembench</code> and <code>www.cs.virginia.edu/stream/FTP/Code/stream.c</code>, they showed me maximum read between 10GB/s to 20GB/s, but I have no clue how do they benchmark stuff so I couldn't get a definitive maximum value :p
+                Doing that takes us down to 6.2ms, that's 23GB/s of throughput, and that's the point where I ran out of ideas on how to optimize this even further, maybe there's a way not to reload the anchor vecs from stack on every iteration? I have no clue. Anyway 6.2ms is more than enough for me, it got almost 2x faster compared to the normal double anchor which I'm really happy with. To be honest I'm not exactly sure whether I'm not just memory bound at this point. I ran some tools like <code>sysbench</code>, <code>tinymembench</code> and <code>www.cs.virginia.edu/stream/FTP/Code/stream.c</code>, they showed me maximum read between 10GB/s to 20GB/s, but I'm really not sure how they work and what EXACTLY do they benchmark so I couldn't get a definitive maximum value.
             </p>
 
             <p>
-                So I run this read only test, it literally just reads values in a loop. It outputs ~24 GB/s, so I'm just gonna assume that this is my physical RAM limit and there's really no way to optimize it further on my hardware.
+                So I ran this read only test, it literally just reads values in a loop. It outputs ~23 GB/s 6.17ms best time, that's not even 0.1ms away from my scanner, so I'm just gonna assume that this is my physical RAM limit and there's really no way to optimize it further on my hardware. Tho I really have no fucking clue about validity of this test. If you think this is dumb as shit let me know.
             </p>
 
 <div class="highlight"><pre><span></span><span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">arch</span><span class="p">::</span><span class="n">x86_64</span><span class="p">::</span><span class="o">*</span><span class="p">;</span>
@@ -1006,15 +1006,15 @@
 
 <span class="k">fn</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">buf</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">read</span><span class="p">(</span><span class="s">"PUKEY.exe"</span><span class="p">).</span><span class="n">unwrap</span><span class="p">();</span><span class="w"> </span><span class="c1">// 145MB sample</span>
-<span class="w">    </span><span class="fm">assert!</span><span class="p">(</span><span class="fm">is_x86_feature_detected!</span><span class="p">(</span><span class="s">"avx2"</span><span class="p">));</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">data_size_mb</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">buf</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">f64</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1024.0</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1024.0</span><span class="p">;</span>
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">best</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">f64</span><span class="p">::</span><span class="n">MAX</span><span class="p">;</span>
 <span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="n">_</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="mi">0</span><span class="o">..</span><span class="mi">20</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Instant</span><span class="p">::</span><span class="n">now</span><span class="p">();</span>
-<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">read_all</span><span class="p">(</span><span class="n">black_box</span><span class="p">(</span><span class="o">&amp;</span><span class="n">buf</span><span class="p">))</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">read_all</span><span class="p">(</span><span class="n">black_box</span><span class="p">(</span><span class="o">&amp;</span><span class="n">code</span><span class="p">))</span><span class="w"> </span><span class="p">};</span>
 <span class="w">        </span><span class="n">black_box</span><span class="p">(</span><span class="n">r</span><span class="p">);</span>
-<span class="w">        </span><span class="n">best</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">best</span><span class="p">.</span><span class="n">min</span><span class="p">(</span><span class="n">t</span><span class="p">.</span><span class="n">elapsed</span><span class="p">().</span><span class="n">as_secs_f64</span><span class="p">());</span>
+<span class="w">        </span><span class="n">best</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">best</span><span class="p">.</span><span class="n">min</span><span class="p">(</span><span class="n">t</span><span class="p">.</span><span class="n">elapsed</span><span class="p">().</span><span class="n">as_nanos</span><span class="p">()</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">f64</span><span class="p">);</span>
 <span class="w">    </span><span class="p">}</span>
-<span class="w">    </span><span class="fm">println!</span><span class="p">(</span><span class="s">"best: {:.2} ms, {:.2} GB/s"</span><span class="p">,</span><span class="w"> </span><span class="n">best</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">1e3</span><span class="p">,</span><span class="w"> </span><span class="n">buf</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">f64</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">best</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1e9</span><span class="p">);</span>
+<span class="w">    </span><span class="fm">println!</span><span class="p">(</span><span class="s">"MAX POSSIBLE SPEED: {:.2} ms, {:.2} GB/s"</span><span class="p">,</span><span class="w"> </span><span class="n">best</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1e6</span><span class="p">,</span><span class="w"> </span><span class="n">data_size_mb</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="p">(</span><span class="n">best</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1e6</span><span class="p">));</span>
 <span class="p">}</span>
 </pre></div>
 
@@ -1023,20 +1023,23 @@
             <section id="final-benchmark">
                 <h2>Final Benchmark</h2>
 
-                So now that's the final table, 8.2ms for SSE2 and 6.2ms for AVX2 on Intel Core I5-10400F 2.90GHz and 16 GB DDR4.
+                <p>
+                    So now that's the final table, 8.2ms for SSE2 and 6.2ms for AVX2 on Intel Core I5-10400F 2.90GHz and 16 GB DDR4.
+                </p>
+
                 <div style="overflow-x: auto">
                 <table class="bench">
                     <thead>
                         <tr><th>Method</th><th>Time</th><th>Throughput</th><th>Speedup vs Naive</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td>Naive</td><td>142.3ms</td><td>1.02 GB/s</td><td>1.0x</td></tr>
-                        <tr><td>SSE2, 1 anchor</td><td>29.4ms</td><td>4.98 GB/s</td><td>4.8x</td></tr>
-                        <tr><td>SSE2, 2 anchors</td><td>20.6ms</td><td>7.22 GB/s</td><td>6.8x</td></tr>
-                        <tr><td>AVX2, 1 anchor</td><td>24.6ms</td><td>6.01 GB/s</td><td>5.7x</td></tr>
-                        <tr><td>AVX2, 2 anchors</td><td>13.1ms</td><td>11.10 GB/s</td><td>10.8x</td></tr>
-                        <tr><td>SSE2 Optimized</td><td>8.2ms</td><td>18.04 GB/s</td><td>17.3x</td></tr>
-                        <tr><td>AVX2 Optimized</td><td>6.2ms</td><td>24.06 GB/s</td><td>22.6x</td></tr>
+                        <tr><td>Naive</td><td>147.1ms</td><td>0.98 GB/s</td><td>1.0x</td></tr>
+                        <tr><td>SSE2, 1 anchor</td><td>30.5 ms</td><td>4.72 GB/s</td><td>4.8x</td></tr>
+                        <tr><td>SSE2, 2 anchors</td><td>20.9 ms</td><td>6.88 GB/s</td><td>7.0x</td></tr>
+                        <tr><td>AVX2, 1 anchor</td><td>24.6 ms</td><td>5.85 GB/s</td><td>6.0x</td></tr>
+                        <tr><td>AVX2, 2 anchors</td><td>13.2 ms</td><td>10.88 GB/s</td><td>11.1x</td></tr>
+                        <tr><td>SSE2 Optimized</td><td>7.3 ms</td><td>19.62 GB/s</td><td>20.0x</td></tr>
+                        <tr><td>AVX2 Optimized</td><td>6.2ms</td><td>23.17 GB/s</td><td>23.6x</td></tr>
                     </tbody>
                 </table>
                 </div>
@@ -1064,19 +1067,19 @@
                 </p>
 
                 <p>
-                    There's still stuff I haven't explored: multithreading, getting rid of those leftover stack loads, or AVX-512. I'm not going to try any of it though. Multithreading isn't doable in my use case, I have no clue how to get rid of the stack loads, and none of my computers support AVX-512. But feel free to give it a shot. At ~24GB/s I suspect I'm just capped at what single core can pull out of RAM anyway.
+                    There's still stuff I haven't explored: multithreading, getting rid of those leftover stack loads, or AVX-512. I'm not going to try any of it though. Multithreading isn't doable in my use case, I have no clue how to get rid of the stack loads, and none of my computers support AVX-512. But feel free to give it a shot. At ~23GB/s I suspect I'm just capped at what single core can pull out of RAM anyway.
                 </p>
 
                 <p>
-                    Also I think the biggest possible optimization here is just doing less work :p. Scan only .text section of an executable, and of course pick rare anchors, not <code>0x48</code> or <code>0x90</code> which are everywhere in assembly.
+                    Also I think the biggest possible optimization here is just doing less work. Scan only .text section of an executable, and of course pick rare anchors, not <code>0x48</code> or <code>0x90</code> which are everywhere in assembly.
                 </p>
                 
                 <p>
-                    What surprised me the most is that one of the biggest speedups for double anchors came from slapping a couple of attributes on a function. So next time your loop runs slower than expected, open it in IDA and see what abomination the compiler decided to create instead of searching for a fancier algorithm :p
+                    What surprised me the most is that one of the biggest speedups for double anchors came from slapping a couple of attributes on a function to stop compiler from generating dogshit assembly. So next time your loop runs slower than expected, open it in IDA and see what abomination the compiler decided to create instead of searching for a fancier algorithm.
                 </p>
 
                 <p>
-                    Thanks for reading! If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or maybe something else, shoot me a message on telegram (@breslau10) or discord (zydak2137).
+                    Thanks for reading. If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or maybe something else, shoot me a message on telegram (@breslau10) or discord (zydak2137).
                 </p>
             </section>
 

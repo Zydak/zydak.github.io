@@ -22,13 +22,13 @@ unsafe fn read_all(buf: &[u8]) -> __m256i {
 
 fn main() {
     let buf = std::fs::read("PUKEY.exe").unwrap(); // 145MB sample
-    assert!(is_x86_feature_detected!("avx2"));
+    let data_size_mb = buf.len() as f64 / 1024.0 / 1024.0;
     let mut best = f64::MAX;
     for _ in 0..20 {
         let t = Instant::now();
-        let r = unsafe { read_all(black_box(&buf)) };
+        let r = unsafe { read_all(black_box(&code)) };
         black_box(r);
-        best = best.min(t.elapsed().as_secs_f64());
+        best = best.min(t.elapsed().as_nanos() as f64);
     }
-    println!("best: {:.2} ms, {:.2} GB/s", best * 1e3, buf.len() as f64 / best / 1e9);
+    println!("MAX POSSIBLE SPEED: {:.2} ms, {:.2} GB/s", best / 1e6, data_size_mb / (best / 1e6));
 }
