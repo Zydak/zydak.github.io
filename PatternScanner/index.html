@@ -832,7 +832,7 @@
 </pre></div>
 
                 <p>
-                    But doing this is pretty inefficient. Memory prefetch fetches a line of 64 bytes if I'm not mistaken. SSE2 uses only 16, and AVX2 does 32. So we're wasting shit ton of that prefetch, we're basically re-prefetching the same memory all the time. Also I do not know how or whether it's even possible to stop these stack loads into <code>ymm</code> regs on each iteration. So that got me thinking. Why not just unroll that loop a little bit? So instead of loading anchor vecs into ymm from stack just to use them once and go to the next iteration, why not use them multiple times instead? Less iterations means far less of these fuckass stack loads.
+                    But doing this is pretty inefficient. Memory prefetch fetches a line of 64 bytes if I'm not mistaken. SSE2 uses only 16, and AVX2 does 32. So we're wasting shit ton of that prefetch, we're basically re-prefetching the same memory all the time. Also I do not know how or whether it's even possible to stop these stack loads into <code>ymm</code> regs on each iteration. So that got me thinking. Why not just unroll that loop a little bit? So instead of loading anchor vecs into ymm from stack just to use them once and go to the next iteration, why not use them multiple times? Less iterations means far less of these fuckass stack loads.
                 </p>
 
                 <p>
@@ -1042,7 +1042,7 @@
                 </div>
 
                 <p>
-                    Additionally, same as before, a benchmark from my old ass laptop with Intel Caleron N3450 1.1GHz and 8 GB of DDR3. Again, it doesn't support AVX2.
+                    Additionally, same as before, a benchmark from my old ass laptop with Intel Celeron N3450 1.1GHz and 8 GB of DDR3. Again, it doesn't support AVX2.
                 </p>
 
                 <div style="overflow-x: auto">
@@ -1076,7 +1076,7 @@
                 </p>
 
                 <p>
-                    Thanks for reading! If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or just want to chat, shoot me a message on telegram (@breslau10) or discord (zydak2137).
+                    Thanks for reading! If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or maybe something else, shoot me a message on telegram (@breslau10) or discord (zydak2137).
                 </p>
             </section>
 
