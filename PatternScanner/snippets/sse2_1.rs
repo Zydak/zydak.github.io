@@ -12,7 +12,7 @@ pub fn scan_sse2(code: &[u8], pattern: &[u8]) -> Vec<usize> {
 
     // first non wildcard byte
     let Some(anchor) = pattern_bytes.iter().position(|&w| w != 0xFF + 1) else {
-        return scan_mask(code, pattern);
+        panic!("There is no non wildcard byte wtf are you doing?");
     };
 
     // Fill the SSE register with our wildcard

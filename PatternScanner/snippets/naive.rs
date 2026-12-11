@@ -45,7 +45,7 @@ pub fn scan_naive(code: &[u8], pattern: &[u8]) -> Vec<usize> {
     // First pre process the pattern
     let pattern_bytes: Vec<u16> = parse_pattern_single(pattern);
 
-    'code: for code_cursor in 0..code.len() {
+    'code: for code_cursor in 0..code.len() - pattern_bytes.len() {
         let mut pattern_cursor = 0;
         while pattern_cursor < pattern_bytes.len() {
             // Wildcard, match anything

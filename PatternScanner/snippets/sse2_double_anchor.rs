@@ -12,7 +12,7 @@ pub fn scan_sse2_double_anchor(code: &[u8], pattern: &[u8]) -> Vec<usize> {
 
     // first non wildcard byte
     let Some(anchor_first) = wildcard_mask.iter().position(|&w| w != 0) else {
-        return scan_mask(code, pattern);
+        panic!("There is no non wildcard byte wtf are you doing?");
     };
     let anchor_last = wildcard_mask.iter().rposition(|&w| w != 0).unwrap();
 
@@ -20,13 +20,21 @@ pub fn scan_sse2_double_anchor(code: &[u8], pattern: &[u8]) -> Vec<usize> {
     let last_anchor_vec = unsafe { _mm_set1_epi8(pattern_mask[anchor_last] as i8) };
     let last_possible_start = code.len() - pattern_len;
 
-    let verify_rest = |start: usize| (anchor_first+1..anchor_last).all(|i| code[start + i] & wildcard_mask[i] == pattern_mask[i]);
-    let verify_all = |start: usize| (0..pattern_len).all(|i| code[start + i] & wildcard_mask[i] == pattern_mask[i]);
+    let verify_rest = |start: usize| {
+        (anchor_first+1..anchor_last).all(|i| code[start + i] & wildcard_mask[i] == pattern_mask[i])
+    };
+    let verify_all = |start: usize| { 
+        (0..pattern_len).all(|i| code[start + i] & wildcard_mask[i] == pattern_mask[i])
+    };
 
     let mut i = 0;
     while i + 16 < last_possible_start {
-        let first_code_block = unsafe { _mm_loadu_si128(code.as_ptr().add(i + anchor_first) as *const __m128i) };
-        let last_code_block = unsafe { _mm_loadu_si128(code.as_ptr().add(i + anchor_last) as *const __m128i) };
+        let first_code_block = unsafe {
+            _mm_loadu_si128(code.as_ptr().add(i + anchor_first) as *const __m128i)
+        };
+        let last_code_block = unsafe {
+            _mm_loadu_si128(code.as_ptr().add(i + anchor_last) as *const __m128i)
+        };
         
         let first_eq = unsafe { _mm_cmpeq_epi8(first_code_block, first_anchor_vec) };
         let last_eq = unsafe { _mm_cmpeq_epi8(last_code_block, last_anchor_vec) };

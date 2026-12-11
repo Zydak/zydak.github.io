@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fast byte pattern scanner with SIMD</title>
+    <title>Fast pattern scanner with SIMD</title>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="snippets/pygments.css">
 </head>
@@ -15,29 +15,37 @@
     <div class="container">
         <header class="main-header">
             <h1>Fast byte pattern scanner with SIMD in Rust</h1>
-            <div class="date">Created X</div>
+            <div class="date">Created 11 December 2026</div>
         </header>
 
-        <!--<div class="main-image">
+        <div class="main-image">
             <img src="Images/Header.png" alt="Header" width="100%">
-        </div>-->
+        </div>
 
         <div class="content">
             <nav class="table-of-contents">
                 <h3>Table of Contents</h3>
                 <ul>
                     <li><a href="#introduction">Introduction</a></li>
+                    <li><a href="#naive">Naive Scanning</a></li>
+                    <li><a href="#outer-vec">Outer Loop Vectorization</a></li>
+                    <li><a href="#inner-vec">Inner Loop Vectorization</a></li>
+                    <li><a href="#double-anchors">Double Anchors</a></li>
+                    <li><a href="#avx2">AVX2</a></li>
+                    <li><a href="#benchmark">Benchmark</a></li>
+                    <li><a href="#fighting-compiler">Fighting With The Compiler</a></li>
+                    <li><a href="#final-benchmark">Final Benchmark</a></li>
                 </ul>
             </nav>
 
             <section id="introduction">
                 <h2>Introduction</h2>
                 <p>
-                    For the past half a year I've been slowly getting into reverse engineering, and obviously one of the biggest and most fun areas of that is patching binaries, especially games. And to patch a piece of code inside a binary, you first need to know it's location. One thing you could do is just spin up IDA, find whatever it is that you're looking for, get the address, and hardcode that address in your hook. It's a perfectly valid approach for ancient and abandoned software, but not for something that constantly gets new updates. Because the second the new updates rolls in, addresses inside the binary will most likely change invalidating your hardcoded offsets, which means you're gonna have to go into IDA again, find all the addresses again, and ship a new version of your application. Fortunately there's a way to combat that: Pattern Scaning. Why hardcode addresses if you can find them automatically at runtime? You just have to find a unique pattern of bytes around the code you want to hook, and then just scan the entire binary for it. Tho binaries can get pretty big these days, and game patches can require finding A LOT of these unique sites, so simply making a for loop just isn't an option unless you want your app to take 2 minutes to boot up. So that's what this blog will be about, making a fast pattern scanner for binaries. Since I'm currently trying to learn Rust all of the code snippets will be in Rust, tho the code is almost exactly the same in C/C++.
+                    For the past half a year I've been slowly getting into reverse engineering, and obviously one of the biggest and most fun areas of that is patching binaries, especially games. And to patch a piece of code inside a binary, you first need to know its location. One thing you could do is just spin up IDA, find whatever it is that you're looking for, get the address, and hardcode that address in your hook. It's a perfectly valid approach for ancient and abandoned software, but not for something that constantly gets new updates. Because the second a new update rolls in, addresses inside the binary will most likely change invalidating your hardcoded offsets, which means you're gonna have to go into IDA again, find all the addresses again, and ship a new version of your application. Fortunately there's a way to combat that: <b>Pattern Scaning</b>. Why hardcode addresses if you can find them automatically at runtime? You just have to find a unique pattern of bytes around the code you want to hook, and then just scan the entire binary for it. Tho binaries can get pretty big these days, and game patches can require finding A LOT of these unique sites, so simply making a for loop just isn't an option, if you have hundreds of these patterns to find, you'll be spending multiple seconds just on that during boot. So that's what this blog will be about, making a fast pattern scanner for binaries. Since I'm currently trying to learn Rust all of the code snippets will be in Rust, tho the code is almost exactly the same in C/C++.
                 </p>
             </section>
 
-            <section id="Naive scanning">
+            <section id="naive">
                 <h2>Naive Scanning</h2>
                 <p>
                     For the lack of better name here let's call this approach naive. It's the simplest one, literally just 2 nested for loops. First we loop through the entire code, and for each byte of code we see if the next bytes match our pattern. That's it, the most simple and logical approach to the problem.
@@ -93,7 +101,7 @@
 <span class="w">    </span><span class="c1">// First pre process the pattern</span>
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">pattern_bytes</span><span class="p">:</span><span class="w"> </span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">u16</span><span class="o">&gt;</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">parse_pattern_single</span><span class="p">(</span><span class="n">pattern</span><span class="p">);</span>
 
-<span class="w">    </span><span class="o">'</span><span class="na">code</span><span class="p">:</span><span class="w"> </span><span class="nc">for</span><span class="w"> </span><span class="n">code_cursor</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="mi">0</span><span class="o">..</span><span class="n">code</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="o">'</span><span class="na">code</span><span class="p">:</span><span class="w"> </span><span class="nc">for</span><span class="w"> </span><span class="n">code_cursor</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="mi">0</span><span class="o">..</span><span class="n">code</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">pattern_bytes</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">pattern_cursor</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
 <span class="w">        </span><span class="k">while</span><span class="w"> </span><span class="n">pattern_cursor</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">pattern_bytes</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
 <span class="w">            </span><span class="c1">// Wildcard, match anything</span>
@@ -117,7 +125,7 @@
 
 
             <p>
-                As you can see it's pretty simple tho a bit clanky. It starts by pre processing the input string (yes pattern: &[u8] is a string, it's not marked as str because rust doesn't allow indexing strings) into something we can work with, we definitely do not want any string processing the the hot loop. Since we also want to support wildcards we have to store pattern as u16 not u8, there's just no way to fit 257 values into an 8 bit integer. After the initial pre parse all that's left to do are the aformentioned nested loops, simple stuff.
+                As you can see it's pretty simple tho a bit clanky. It starts by pre processing the input string (yes pattern: &[u8] is a string, it's not marked as str because rust doesn't allow indexing strings) into something we can work with, we definitely do not want any string processing inside the hot loop. Since we also want to support wildcards we have to store pattern as u16 not u8, there's just no way to fit 257 values into an 8 bit integer. After the initial pre parse all that's left to do are the aforementioned nested loops, simple stuff.
             </p>
             <p>
                 Obviously being the simplest approach it's not the most efficient one. There are 2 ways to speed it up: Either make this multithreaded or vectorize it. Multithreading is simple, every comparison is completely independent of the others, so all there is to do is just split the code into a couple of sections and give one to each thread. Vectorization is more tricky tho.
@@ -132,7 +140,7 @@
                 </p>
 
                 <p>
-                    To do that we use <b>Anchors</b>, the idea is simple, we pick a byte from the pattern, and then using SIMD we AND that byte with the code chunk. If byte matches, that's a candidate, so run the inner loop on it to check if it's a match. Here's a diagram:
+                    To do that we use <b>Anchors</b>, the idea is simple, we pick a byte from the pattern, and then using SIMD we CMPEQ that byte with the code chunk. If byte matches, that's a candidate, so run the inner loop on it to check if it's a match. Here's a diagram:
                 </p>
 
                 <div class="lanes" style="--n: 2">
@@ -171,7 +179,7 @@
                 </div>
 
                 <p>
-                    We can see that byte 3 is <code>0xFF</code>, that's our candidate, now we just run our normal inner loop to verify whether that's a match or not. This speeds up work immensly because we no longer need to evaluate each byte. In this example there were 6 bytes, but SSE2 has 16, and AVX2 has 32. So most of the values won't even get evaluated by the inner loop, just skipped immediately.
+                    We can see that byte 3 is <code>0xFF</code>, that's our candidate, now we just run our normal inner loop to verify whether that's a match or not. This speeds up work immensely because we no longer need to evaluate each byte. In this example there were 6 bytes, but SSE2 has 16, and AVX2 has 32. So most of the values won't even get evaluated by the inner loop, just skipped immediately.
                 </p>
 
 <div class="highlight"><pre><span></span><span class="k">pub</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">scan_sse2</span><span class="p">(</span><span class="n">code</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">],</span><span class="w"> </span><span class="n">pattern</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">])</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">usize</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
@@ -188,7 +196,7 @@
 
 <span class="w">    </span><span class="c1">// first non wildcard byte</span>
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="nb">Some</span><span class="p">(</span><span class="n">anchor</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">pattern_bytes</span><span class="p">.</span><span class="n">iter</span><span class="p">().</span><span class="n">position</span><span class="p">(</span><span class="o">|&amp;</span><span class="n">w</span><span class="o">|</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mh">0xFF</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">scan_mask</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">pattern</span><span class="p">);</span>
+<span class="w">        </span><span class="fm">panic!</span><span class="p">(</span><span class="s">"There is no non wildcard byte wtf are you doing?"</span><span class="p">);</span>
 <span class="w">    </span><span class="p">};</span>
 
 <span class="w">    </span><span class="c1">// Fill the SSE register with our wildcard</span>
@@ -240,7 +248,7 @@
                 </p>
 
                 <p>
-                    First we load the code into an SSE register, tho we need to handle one edge case here: what if the anchor is not the first byte? What if the first byte is a wildcard? That's why we actually load i + anchor index instead of just i. If it doesn't make sense here's a diagram:
+                    First we load the code into an SSE register, tho we need to handle one edge case here: what if the anchor is not the first byte? What if the first byte is a wildcard? In that case we can't use it as an anchor. So we have to get a non index 0 wildcard. In that case we load the code at load i + anchor index instead of just i. If it doesn't make sense why, here's a diagram:
                 </p>
 
                 <div class="lanes" style="--n: 2">
@@ -308,16 +316,16 @@
                 </p>
 
                 <p>
-                    Then we just loop over all candidates, Rust has a function on integers called <code>trailing_zeros()</code>, it tells you the index of the first 1 in the integer, very useful here since that's exactly our candidate index. So we get that, we call verify, and then we clear that bit with <code>candidates &= candidates - 1</code>. We loop until we've cleared all bits. We can also skip the anchor byte since we know it already matches since it's a candidate
+                    Then we just loop over all candidates, Rust has a function on integers called <code>trailing_zeros()</code>, it tells you the index of the first 1 in the integer, very useful here since that's exactly our candidate index. So we get that, we call verify, and then we clear that bit with <code>candidates &= candidates - 1</code>. We loop until we've cleared all bits. We can also skip the anchor byte because we know it already matches since it's a candidate.
                 </p>
 
                 <p>
-                    Of course if the code is not dividable by 16, we can't really push the end of it into SSE2 register since it will be too small. So we also need an additional loop at the end for the tail that doesn't fit. Tho here we can't skip any bytes, there's no anchor here to skip.
+                    Of course if the code is not divisable by 16, we can't really push the end of it into SSE2 register since it will be too small. So we also need an additional loop at the end for the tail that doesn't fit. Tho here we can't skip any bytes, there's no anchor here to skip.
                 </p>
 
                 </section>
 
-                <section id="inner-vector">
+                <section id="inner-vec">
                     <h2>Inner Loop Vectorization</h2>
 
                 <p>
@@ -355,7 +363,7 @@
                 </p>
 
                 <p>
-                    Of course I didn't want to just take this conclusion out of my ass so I benchmarked it. And as I thought it is in fact slower. About 15% slower on pattern length 32 and code size of 145MBs, and 12% slower on pattern length 16 (more on benchmarks later). These 2 should benefit from vectorization because of the pattern size matching register size but they don't as you can see. So unless your pattern is like anchor + 15 wildcards there is absolutely no benefit from vectorizing the inner loop.
+                    Of course I didn't want to just take this conclusion out of my ass so I benchmarked it. And as I thought it is in fact slower. About 15% slower on pattern length 32 and code size of 145MBs, and 12% slower on pattern length 16 (more on benchmarks later). These 2 should benefit from vectorization because of the pattern size matching register size but they don't as you can see. So unless your pattern is like anchor + 15 wildcards + some data there is absolutely no benefit from vectorizing the inner loop.
                 </p>
 
                 <p>
@@ -537,14 +545,21 @@
 
 
             <p>
-                The rest of the code stays exactly the same.
+                The rest of the code stays exactly the same. Also note that if your pattern is not a multiple of 16 you have to pad it to a multiple of 16, otherwise this will read out of bounds.
+            </p>
+
+            <p>
+                So again, I'm not going to be using vectorized version since it's slower. The best thing to do if we want even bigger speedup is minimizing the cadidates to verify in the first place. We already have and anchor, but there is an even faster way.
             </p>
 
             </section>
 
             <section id="double-anchors">
                 <h2>Double Anchors</h2>
+
+            <p>
                 Why have 1 anchor if we can have 2? If you anchor only the first byte, you'll get thousands of candidates across the binary, especially if it's a common opcode that you're trying to look for. So what if we tried to minimize that? What if we anchor the first <b>and</b> the last byte? Well, it will be a lot faster since that means a lot less candidates for a price of 1 additional load, 1 additional compare and 1 additional AND.
+            </p>
 
             <p>
                 The code is almost the exact same as for single anchor version, all we have to do is to load second anchor into another SSE2 buffer and and it with our first result.
@@ -566,9 +581,9 @@
 
             <div class="lanes" style="--n: 11">
                 <span class="label">Code SSE2</span>
-                <span class="c">10</span><span class="c ok">48</span><span class="c">33</span><span class="c ok">48</span><span class="c">8B</span><span class="c">07</span><span class="c">20</span><span class="c">99</span><span class="c">48</span><span class="c">20</span><span class="c">55</span>
+                <span class="c">10</span><span class="c ok">48</span><span class="c">33</span><span class="c ok">48</span><span class="c">8B</span><span class="c">07</span><span class="c">20</span><span class="c">99</span><span class="c ok">48</span><span class="c">20</span><span class="c">55</span>
                 <span class="label">Pattern SSE2</span>
-                <span class="c">48</span><span class="c ok">48</span><span class="c">48</span><span class="c ok">48</span><span class="c">48</span><span class="c">48</span><span class="c">48</span><span class="c">48</span><span class="c">48</span><span class="c">48</span><span class="c">48</span>
+                <span class="c">48</span><span class="c ok">48</span><span class="c">48</span><span class="c ok">48</span><span class="c">48</span><span class="c">48</span><span class="c">48</span><span class="c">48</span><span class="c ok">48</span><span class="c">48</span><span class="c">48</span>
             </div>
 
             <div class="eq" style="--n: 6">
@@ -581,7 +596,7 @@
                 </div>
                 <span class="o">=</span>
                 <div class="g"><span class="t">Candidates First Anchor</span>
-                    <div class="l"><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span></div>
+                    <div class="l"><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span></div>
                 </div>
             </div>
 
@@ -616,7 +631,7 @@
 
             <div class="eq" style="--n: 6">
                 <div class="g"><span class="t">Candidates First Anchor</span>
-                    <div class="l"><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span></div>
+                    <div class="l"><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span></div>
                 </div>
                 <span class="o">AND</span>
                 <div class="g"><span class="t">Candidates Second Anchor</span>
@@ -646,7 +661,7 @@
 
 <span class="w">    </span><span class="c1">// first non wildcard byte</span>
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="nb">Some</span><span class="p">(</span><span class="n">anchor_first</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">.</span><span class="n">iter</span><span class="p">().</span><span class="n">position</span><span class="p">(</span><span class="o">|&amp;</span><span class="n">w</span><span class="o">|</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">scan_mask</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">pattern</span><span class="p">);</span>
+<span class="w">        </span><span class="fm">panic!</span><span class="p">(</span><span class="s">"There is no non wildcard byte wtf are you doing?"</span><span class="p">);</span>
 <span class="w">    </span><span class="p">};</span>
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">anchor_last</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">.</span><span class="n">iter</span><span class="p">().</span><span class="n">rposition</span><span class="p">(</span><span class="o">|&amp;</span><span class="n">w</span><span class="o">|</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">0</span><span class="p">).</span><span class="n">unwrap</span><span class="p">();</span>
 
@@ -654,13 +669,21 @@
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">last_anchor_vec</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_set1_epi8</span><span class="p">(</span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">anchor_last</span><span class="p">]</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">i8</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">last_possible_start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">pattern_len</span><span class="p">;</span>
 
-<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">verify_rest</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">|</span><span class="n">start</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="o">|</span><span class="w"> </span><span class="p">(</span><span class="n">anchor_first</span><span class="o">+</span><span class="mi">1</span><span class="o">..</span><span class="n">anchor_last</span><span class="p">).</span><span class="n">all</span><span class="p">(</span><span class="o">|</span><span class="n">i</span><span class="o">|</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">start</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">i</span><span class="p">]);</span>
-<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">verify_all</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">|</span><span class="n">start</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="o">|</span><span class="w"> </span><span class="p">(</span><span class="mi">0</span><span class="o">..</span><span class="n">pattern_len</span><span class="p">).</span><span class="n">all</span><span class="p">(</span><span class="o">|</span><span class="n">i</span><span class="o">|</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">start</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">i</span><span class="p">]);</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">verify_rest</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">|</span><span class="n">start</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="o">|</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="p">(</span><span class="n">anchor_first</span><span class="o">+</span><span class="mi">1</span><span class="o">..</span><span class="n">anchor_last</span><span class="p">).</span><span class="n">all</span><span class="p">(</span><span class="o">|</span><span class="n">i</span><span class="o">|</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">start</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
+<span class="w">    </span><span class="p">};</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">verify_all</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">|</span><span class="n">start</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="o">|</span><span class="w"> </span><span class="p">{</span><span class="w"> </span>
+<span class="w">        </span><span class="p">(</span><span class="mi">0</span><span class="o">..</span><span class="n">pattern_len</span><span class="p">).</span><span class="n">all</span><span class="p">(</span><span class="o">|</span><span class="n">i</span><span class="o">|</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">start</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
+<span class="w">    </span><span class="p">};</span>
 
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
 <span class="w">    </span><span class="k">while</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">16</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">last_possible_start</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">first_code_block</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code</span><span class="p">.</span><span class="n">as_ptr</span><span class="p">().</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">anchor_first</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
-<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">last_code_block</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code</span><span class="p">.</span><span class="n">as_ptr</span><span class="p">().</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">anchor_last</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">first_code_block</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code</span><span class="p">.</span><span class="n">as_ptr</span><span class="p">().</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">anchor_first</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">)</span>
+<span class="w">        </span><span class="p">};</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">last_code_block</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code</span><span class="p">.</span><span class="n">as_ptr</span><span class="p">().</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">anchor_last</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">)</span>
+<span class="w">        </span><span class="p">};</span>
 <span class="w">        </span>
 <span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">first_eq</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">first_code_block</span><span class="p">,</span><span class="w"> </span><span class="n">first_anchor_vec</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
 <span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">last_eq</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">last_code_block</span><span class="p">,</span><span class="w"> </span><span class="n">last_anchor_vec</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
@@ -694,7 +717,7 @@
                 <h2>AVX2</h2>
 
                 <p>
-                    Last optimization is optionally using AVX2 instead of SSE2. AVX2 has 32 byte registers instead of 16 byte ones that SSE2 has. It's definitely worth switching because the changes to the code are super small. Literally change SSE2 instruction to their exact equivalent in AVX2 and change +16 to +32 everywhere, that's it, I won't be going over that here since like... cmon :p Tho it's still worth keeping the SSE2 version because AVX2 is not supported on older CPUs.
+                    Last optimization is optionally using AVX2 instead of SSE2. AVX2 has 32 byte registers instead of 16 byte ones that SSE2 has. It's definitely worth switching because the changes to the code are super small. Literally change SSE2 instruction to their exact equivalent in AVX2, change 16 to 32 everywhere, if you're using rust also add <code>#[target_feature(enable = "avx2")]</code> to the function, that's it, I won't be going over that here since like... cmon :p Tho it's still worth keeping the SSE2 version because AVX2 is not supported on older CPUs. If you want to go even further you can use AVX512, it uses 64 byte registers, but this one is unsupported even on my CPU so I can't really test that.
                 </p>
             </section>
 
@@ -702,7 +725,7 @@
                 <h2>Benchmark</h2>
 
                 <p>
-                    All benchmarks were done on Intel Core I5-10400F 2.90GHz. Each method was supposed to find 32 byte pattern <code>C0 EB 21 49 83 3F 00 0F 9F C0 EB 18 48 8B 43 30 84 D2 74 08 49 3B 07 0F 9C C0 EB 08 48 C1 E8 3F</code> inside a 145MBs unreal engine game binary at offset <code>0x05B00600</code> and averaged over 10 iterations. I think it's more or less realistic scenario for games.
+                    All benchmarks were done on Intel Core I5-10400F 2.90GHz and 16 GB DDR4. Each method was supposed to find 32 byte pattern <code>C0 EB 21 49 83 3F 00 0F 9F C0 EB 18 48 8B 43 30 84 D2 74 08 49 3B 07 0F 9C C0 EB 08 48 C1 E8 3F</code> inside a 145MBs unreal engine game binary at offset <code>0x05B00600</code> and averaged over 10 iterations. I think it's more or less realistic scenario for games.
                 </p>
 
                 <div style="overflow-x: auto">
@@ -711,17 +734,343 @@
                         <tr><th>Method</th><th>Time</th><th>Throughput</th><th>Speedup vs Naive</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td>Naive</td><td>191ms</td><td>0.52 GB/s</td><td>1.0x</td></tr>
-                        <tr><td>SSE2, 1 anchor</td><td>29ms</td><td>3.35 GB/s</td><td>6.4x</td></tr>
-                        <tr><td>SSE2, 2 anchors</td><td>20ms</td><td>4.82 GB/s</td><td>9.2x</td></tr>
-                        <tr><td>AVX2, 1 anchor</td><td>24ms</td><td>4.08 GB/s</td><td>7.8x</td></tr>
-                        <tr><td>AVX2, 2 anchors</td><td>12ms</td><td>7.7 GB/s</td><td>14.7x</td></tr>
+                        <tr><td>Naive</td><td>142.3ms</td><td>1.02 GB/s</td><td>1.0x</td></tr>
+                        <tr><td>SSE2, 1 anchor</td><td>29.4ms</td><td>4.98 GB/s</td><td>4.8x</td></tr>
+                        <tr><td>SSE2, 2 anchors</td><td>20.6ms</td><td>7.22 GB/s</td><td>6.8x</td></tr>
+                        <tr><td>AVX2, 1 anchor</td><td>24.6ms</td><td>6.01 GB/s</td><td>5.7x</td></tr>
+                        <tr><td>AVX2, 2 anchors</td><td>13.1ms</td><td>11.10 GB/s</td><td>10.8x</td></tr>
                     </tbody>
                 </table>
                 </div>
 
                 <p>
-                    Can this be optimized even more? For sure, is it worth to optimize it even more in my case? Not really, I can't really add multithreading because it will be a mess to run this from something like DllMain and the hooked process in general. And doing any more optimizations in the current scan functions would require some low level assembly shenanigans, rust is just not good at that, it's hard to predict wtf will the compiler decide to output. And the times are pretty good. The goal for this was to scan a game, game executables rarely go over 100MBs, and even then you're only scanning .text section which is a fraction of that. Having throughput of almost 8GBs is WAY more than enough to finish all scans in sub seconds.
+                    Additionally I tested it on my old ass laptop with Intel Celeron N3450 1.1GHz and 8 GB of DDR3. Sample was exactly the same as for my main PC. Tho the laptop being old doesn't support AVX2, so only SSE2 here :p
+                </p>
+
+                <div style="overflow-x: auto">
+                <table class="bench">
+                    <thead>
+                        <tr><th>Method</th><th>Time</th><th>Throughput</th><th>Speedup vs Naive</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Naive</td><td>559.8ms</td><td>0.26 GB/s</td><td>1.0x</td></tr>
+                        <tr><td>SSE2, 1 anchor</td><td>77.1ms</td><td>1.87 GB/s</td><td>7.26x</td></tr>
+                        <tr><td>SSE2, 2 anchors</td><td>71.1ms</td><td>2.03 GB/s</td><td>7.87x</td></tr>
+                    </tbody>
+                </table>
+                </div>
+
+                <p>
+                    Can this be optimized even more? For sure, is it worth to optimize it even more in my case? Not really, I can't really add multithreading because it will be a mess to run this from something like DllMain and the hooked process in general. And doing any more optimizations in the current scan functions would require me looking at the actual assembly. The goal for this was to scan a game, game executables rarely go over 100MBs, and even then you're only scanning .text section which is a fraction of that. Having throughput of over 10GBs is WAY more than enough to finish all scans in sub seconds. That said, why not try at least? Low level optimizations are always fun, and what's the harm if I'm already here.
+                </p>
+
+                <p>
+                    But how would we do that? The algorithm is already pretty sturdy, there isn't that much to cut in terms of operations here, maybe just reorder bits and bobs here and there and gain an additional millisecond. But we're gonna need more than that, and to actually see where most of the performance is going we have to spin up a profiler and a decompiler to look at the actual assembly.
+                </p>
+            </section>
+
+            <section id="fighting-compiler">
+                <h2>Fighting With The Compiler</h2>
+
+                <p>
+                    Measuring this witha profiler didn't discover any signular hot spot, the entire loop was taking all the time but not a single operation stood out. Then spinning up IDA and looking into the hot loop I saw an absolute horror:
+                </p>
+
+                <div class="centered-container column">
+                    <img src="Images/UnoptimizedStarve.png" alt="UnoptimizedStarve">
+                    <div class="caption">Register starvation</div>
+                </div>
+
+                <p>
+                    As you can see on the image above there's an insane amount of stack movement in that loop, we don't want that. This loop has 4729806 iterations (on AVX2, 2x more on SSE2), we do not want to touch the stack in there at all if possible and keep everything inside the GPRs. But why did the compiler decide to put all that shit on the stack instead? Well, it's because of our <code>verife_rest</code> lamda. If you look closely at the image above, some of the variables that are changed aren't even used in that loop. Like <code>var_E8</code> or <code>var_C8</code> and a lot more. These are actually arguments for our <code>verify_rest</code> lambda which got inlined at <code>loc_1B3FF</code>. The compiler just assumed that this will be faster. What the compiler didn't know is that across 4729806 iterations of this loop, verify is being called barely 1014 times, thats 0.02% of iterations. And yet the entire loop is heavily optimized for that single call. This is just fucking stupid, verify lambda takes in 11 arguments (if I'm counting correctly?), and all of them are pretty much ready in registers all the time, but there are only 14GPRs on x64, so the outer loop gets starved to death. To fix that we have to throw <code>verify_rest</code> into a separate function, mark it as no inline, and most importantly, slap <code>#[cold]</code> attribute on it. This way the compiler will know that this code path is very rarely called and will optimize stuff specifically for that use case.
+                </p>
+
+<div class="highlight"><pre><span></span><span class="cp">#[cold]</span>
+<span class="cp">#[inline(never)]</span>
+<span class="k">fn</span><span class="w"> </span><span class="nf">handle_hits</span><span class="p">(</span>
+<span class="w">    </span><span class="n">code</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">],</span>
+<span class="w">    </span><span class="n">wildcard_mask</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">],</span>
+<span class="w">    </span><span class="n">pattern_mask</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">],</span>
+<span class="w">    </span><span class="n">anchor_first</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="p">,</span>
+<span class="w">    </span><span class="n">anchor_last</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="p">,</span>
+<span class="w">    </span><span class="n">i</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="p">,</span>
+<span class="w">    </span><span class="k">mut</span><span class="w"> </span><span class="n">hits</span><span class="p">:</span><span class="w"> </span><span class="kt">u32</span><span class="p">,</span>
+<span class="w">    </span><span class="n">output</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">usize</span><span class="o">&gt;</span><span class="p">,</span>
+<span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">while</span><span class="w"> </span><span class="n">hits</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">hits</span><span class="p">.</span><span class="n">trailing_zeros</span><span class="p">()</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">usize</span><span class="p">;</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">matched</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">anchor_first</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="o">..</span><span class="n">anchor_last</span><span class="p">)</span>
+<span class="w">            </span><span class="p">.</span><span class="n">all</span><span class="p">(</span><span class="o">|</span><span class="n">j</span><span class="o">|</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">start</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">j</span><span class="p">]</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">[</span><span class="n">j</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">j</span><span class="p">]);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="n">matched</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">output</span><span class="p">.</span><span class="n">push</span><span class="p">(</span><span class="n">start</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="n">hits</span><span class="w"> </span><span class="o">&amp;=</span><span class="w"> </span><span class="n">hits</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+
+                <div class="centered-container column">
+                    <img src="Images/OptimizedRegisterStarvation.png" alt="OptimizedStarve">
+                    <div class="caption">Optimized Register starvation</div>
+                </div>
+
+                <p>
+                    After simply replacing lambda with this function we're golden. We're down to 9ms average on AVX2, which means almost 16 GB/s of throughput! Look at that beautiful loop now, every param for the <code>handle_hits</code> is guarded with that <code>jz</code> at <code>0x1B51B</code>. And most importantly we have a whopping 0 writes to stack during the outer loop, there are also far less operations, we only do work that is needed for outer loop to function, everything that's needed for verify got moved after that guard. There are still some stack loads which I'm not really sure how to optimize out or whether it's even possible honestly. I do not have that much knowledge about compilers sadly :/
+                </p>
+
+                <p>
+                    So that one was easy, we got almost 4ms just by placing 2 attributes on a function. But next one is even easier. It's memory prefetch, of course CPU has it's own built in memory prefetcher, but I'm really no expert here as to say why exactly isn't it prefetching me my precious memory, iirc the prefetcher is forbidden from crossing page boundaries? Which are 4KB, so our 145MB sample crosses the boundary around 36k times in less than 10ms now :p. It's either that or we're just going too fast for it to catch up. Anyway calling <code>_mm_prefetch</code> into L1 cache with 2KB offset seems to do the trick. I'm not sure why exactly L1 and why exactly 2KB offset, I'm not the expert here exactly, I tested all caches and different offsets and this one seems to work the fastest. Calling that at the top of the loop takes us down to 7.6ms, which is 19GB/s!
+                </p>
+
+<div class="highlight"><pre><span></span><span class="n">_mm_prefetch</span><span class="p">::</span><span class="o">&lt;</span><span class="n">_MM_HINT_T0</span><span class="o">&gt;</span><span class="p">(</span><span class="n">code</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">2048</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="kt">i8</span><span class="p">);</span>
+</pre></div>
+
+                <p>
+                    But doing this is pretty inefficient. Memory prefetch fetches a line of 64 bytes if I'm not mistaken. SSE2 uses only 16, and AVX2 does 32. So we're wasting shit ton of that prefetch, we're basically re-prefetching the same memory all the time. Also I do not know how or whether it's even possible to stop these stack loads into <code>ymm</code> regs on each iteration. So that got me thinking. Why not just unroll that loop a little bit? So instead of loading anchor vecs into ymm from stack just to use them once and go to the next iteration, why not use them multiple times instead? Less iterations means far less of these fuckass stack loads.
+                </p>
+
+                <p>
+                    So I did just that, and this is the final version of the algorithm:
+                </p>
+
+<div class="highlight"><pre><span></span><span class="cp">#[cold]</span>
+<span class="cp">#[inline(never)]</span>
+<span class="k">fn</span><span class="w"> </span><span class="nf">handle_hits_4_sse2</span><span class="p">(</span>
+<span class="w">    </span><span class="n">code</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">],</span>
+<span class="w">    </span><span class="n">wildcard_mask</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">],</span>
+<span class="w">    </span><span class="n">pattern_mask</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">],</span>
+<span class="w">    </span><span class="n">anchor_first</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="p">,</span>
+<span class="w">    </span><span class="n">anchor_last</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="p">,</span>
+<span class="w">    </span><span class="n">i</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="p">,</span>
+<span class="w">    </span><span class="n">both_0</span><span class="p">:</span><span class="w"> </span><span class="nc">__m128i</span><span class="p">,</span>
+<span class="w">    </span><span class="n">both_1</span><span class="p">:</span><span class="w"> </span><span class="nc">__m128i</span><span class="p">,</span>
+<span class="w">    </span><span class="n">both_2</span><span class="p">:</span><span class="w"> </span><span class="nc">__m128i</span><span class="p">,</span>
+<span class="w">    </span><span class="n">both_3</span><span class="p">:</span><span class="w"> </span><span class="nc">__m128i</span><span class="p">,</span>
+<span class="w">    </span><span class="n">output</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">usize</span><span class="o">&gt;</span><span class="p">,</span>
+<span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">masks</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_movemask_epi8</span><span class="p">(</span><span class="n">both_0</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">u16</span><span class="p">,</span>
+<span class="w">        </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_movemask_epi8</span><span class="p">(</span><span class="n">both_1</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">u16</span><span class="p">,</span>
+<span class="w">        </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_movemask_epi8</span><span class="p">(</span><span class="n">both_2</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">u16</span><span class="p">,</span>
+<span class="w">        </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_movemask_epi8</span><span class="p">(</span><span class="n">both_3</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">u16</span><span class="p">,</span>
+<span class="w">    </span><span class="p">];</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">chunk_idx</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">m</span><span class="p">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">masks</span><span class="p">.</span><span class="n">iter</span><span class="p">().</span><span class="n">enumerate</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">hits</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">m</span><span class="p">;</span>
+<span class="w">        </span><span class="k">while</span><span class="w"> </span><span class="n">hits</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="kd">let</span><span class="w"> </span><span class="n">start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">chunk_idx</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">16</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">hits</span><span class="p">.</span><span class="n">trailing_zeros</span><span class="p">()</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">usize</span><span class="p">;</span>
+<span class="w">            </span><span class="kd">let</span><span class="w"> </span><span class="n">matched</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">anchor_first</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="o">..</span><span class="n">anchor_last</span><span class="p">)</span>
+<span class="w">                </span><span class="p">.</span><span class="n">all</span><span class="p">(</span><span class="o">|</span><span class="n">j</span><span class="o">|</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">start</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">j</span><span class="p">]</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">[</span><span class="n">j</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">j</span><span class="p">]);</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="n">matched</span><span class="w"> </span><span class="p">{</span>
+<span class="w">                </span><span class="n">output</span><span class="p">.</span><span class="n">push</span><span class="p">(</span><span class="n">start</span><span class="p">);</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">            </span><span class="n">hits</span><span class="w"> </span><span class="o">&amp;=</span><span class="w"> </span><span class="n">hits</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="k">pub</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">scan_sse2_double_anchor</span><span class="p">(</span><span class="n">code</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">],</span><span class="w"> </span><span class="n">pattern</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">])</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Vec</span><span class="o">&lt;</span><span class="kt">usize</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">output</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Vec</span><span class="p">::</span><span class="n">new</span><span class="p">();</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="n">pattern</span><span class="p">.</span><span class="n">is_empty</span><span class="p">()</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">is_empty</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">output</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="p">(</span><span class="n">wildcard_mask</span><span class="p">,</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">parse_pattern_split</span><span class="p">(</span><span class="n">pattern</span><span class="p">);</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">pattern_len</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">.</span><span class="n">len</span><span class="p">();</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="n">pattern_len</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">output</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// first non wildcard byte</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="nb">Some</span><span class="p">(</span><span class="n">anchor_first</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">.</span><span class="n">iter</span><span class="p">().</span><span class="n">position</span><span class="p">(</span><span class="o">|&amp;</span><span class="n">w</span><span class="o">|</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="fm">panic!</span><span class="p">(</span><span class="s">"There is no non wildcard byte wtf are you doing?"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">};</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">anchor_last</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">.</span><span class="n">iter</span><span class="p">().</span><span class="n">rposition</span><span class="p">(</span><span class="o">|&amp;</span><span class="n">w</span><span class="o">|</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">0</span><span class="p">).</span><span class="n">unwrap</span><span class="p">();</span>
+
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">anchor_first_vec</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_set1_epi8</span><span class="p">(</span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">anchor_first</span><span class="p">]</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">i8</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">anchor_last_vec</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_set1_epi8</span><span class="p">(</span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">anchor_last</span><span class="p">]</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">i8</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">last_possible_start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">pattern_len</span><span class="p">;</span>
+
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">verify_all</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">|</span><span class="n">start</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="o">|</span><span class="w"> </span><span class="p">(</span><span class="mi">0</span><span class="o">..</span><span class="n">pattern_len</span><span class="p">).</span><span class="n">all</span><span class="p">(</span><span class="o">|</span><span class="n">i</span><span class="o">|</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">start</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">&amp;</span><span class="w"> </span><span class="n">wildcard_mask</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">pattern_mask</span><span class="p">[</span><span class="n">i</span><span class="p">]);</span>
+
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">code_plus_first</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">as_ptr</span><span class="p">().</span><span class="n">add</span><span class="p">(</span><span class="n">anchor_first</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">code_plus_last</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">as_ptr</span><span class="p">().</span><span class="n">add</span><span class="p">(</span><span class="n">anchor_last</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">i</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">PREFETCH_OFFSET</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">2048</span><span class="p">;</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">last_possible_prefetch</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">len</span><span class="p">().</span><span class="n">saturating_sub</span><span class="p">(</span><span class="n">anchor_first</span><span class="p">.</span><span class="n">max</span><span class="p">(</span><span class="n">anchor_last</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">PREFETCH_OFFSET</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">64</span><span class="p">);</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">prefetch_limit</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">last_possible_prefetch</span><span class="p">.</span><span class="n">min</span><span class="p">(</span><span class="n">last_possible_start</span><span class="p">.</span><span class="n">saturating_sub</span><span class="p">(</span><span class="mi">64</span><span class="p">));</span>
+<span class="w">    </span><span class="k">while</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">prefetch_limit</span><span class="w"> </span><span class="p">{</span>
+
+<span class="w">        </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">_mm_prefetch</span><span class="p">::</span><span class="o">&lt;</span><span class="n">_MM_HINT_T0</span><span class="o">&gt;</span><span class="p">(</span><span class="n">code_plus_first</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">PREFETCH_OFFSET</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="kt">i8</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">code_first</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">code_plus_first</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">code_last</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">code_plus_last</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">both_0</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_and_si128</span><span class="p">(</span>
+<span class="w">            </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code_first</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">),</span><span class="w"> </span><span class="n">anchor_first_vec</span><span class="p">),</span>
+<span class="w">            </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code_last</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">),</span><span class="w"> </span><span class="n">anchor_last_vec</span><span class="p">),</span>
+<span class="w">        </span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">both_1</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_and_si128</span><span class="p">(</span>
+<span class="w">            </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code_first</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">),</span><span class="w"> </span><span class="n">anchor_first_vec</span><span class="p">),</span>
+<span class="w">            </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code_last</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">),</span><span class="w"> </span><span class="n">anchor_last_vec</span><span class="p">),</span>
+<span class="w">        </span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">both_2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_and_si128</span><span class="p">(</span>
+<span class="w">            </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code_first</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="mi">32</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">),</span><span class="w"> </span><span class="n">anchor_first_vec</span><span class="p">),</span>
+<span class="w">            </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="w"> </span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code_last</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="mi">32</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">),</span><span class="w"> </span><span class="n">anchor_last_vec</span><span class="p">),</span>
+<span class="w">        </span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">both_3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_and_si128</span><span class="p">(</span>
+<span class="w">            </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code_first</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="mi">48</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">),</span><span class="w"> </span><span class="n">anchor_first_vec</span><span class="p">),</span>
+<span class="w">            </span><span class="n">_mm_cmpeq_epi8</span><span class="p">(</span><span class="n">_mm_loadu_si128</span><span class="p">(</span><span class="n">code_last</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="mi">48</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m128i</span><span class="p">),</span><span class="w"> </span><span class="n">anchor_last_vec</span><span class="p">),</span>
+<span class="w">        </span><span class="p">)</span><span class="w"> </span><span class="p">};</span>
+
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">any</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_or_si128</span><span class="p">(</span><span class="n">_mm_or_si128</span><span class="p">(</span><span class="n">both_0</span><span class="p">,</span><span class="w"> </span><span class="n">both_1</span><span class="p">),</span><span class="w"> </span><span class="n">_mm_or_si128</span><span class="p">(</span><span class="n">both_2</span><span class="p">,</span><span class="w"> </span><span class="n">both_3</span><span class="p">))</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_mm_movemask_epi8</span><span class="p">(</span><span class="n">any</span><span class="p">)</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">handle_hits_4_sse2</span><span class="p">(</span>
+<span class="w">                </span><span class="n">code</span><span class="p">,</span>
+<span class="w">                </span><span class="o">&amp;</span><span class="n">wildcard_mask</span><span class="p">,</span>
+<span class="w">                </span><span class="o">&amp;</span><span class="n">pattern_mask</span><span class="p">,</span>
+<span class="w">                </span><span class="n">anchor_first</span><span class="p">,</span>
+<span class="w">                </span><span class="n">anchor_last</span><span class="p">,</span>
+<span class="w">                </span><span class="n">i</span><span class="p">,</span>
+<span class="w">                </span><span class="n">both_0</span><span class="p">,</span>
+<span class="w">                </span><span class="n">both_1</span><span class="p">,</span>
+<span class="w">                </span><span class="n">both_2</span><span class="p">,</span>
+<span class="w">                </span><span class="n">both_3</span><span class="p">,</span>
+<span class="w">                </span><span class="o">&amp;</span><span class="k">mut</span><span class="w"> </span><span class="n">output</span><span class="p">,</span>
+<span class="w">            </span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="n">i</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">64</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// tail that doesn't fit into SSE2, also finish last 2KBs that won't get prefetched here</span>
+<span class="w">    </span><span class="k">while</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="n">last_possible_start</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="n">verify_all</span><span class="p">(</span><span class="n">i</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="n">output</span><span class="p">.</span><span class="n">push</span><span class="p">(</span><span class="n">i</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="n">i</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">output</span>
+<span class="p">}</span>
+</pre></div>
+
+
+            <p>
+                As you can see, we do 4 chunks at once, why 4? Because 1. 4 chunks give us exactly 64 bytes, which is size of the prefetch. 2. doing more is actually slower because the registers get starved all over again. I tested more combinations and 4 was the fastest, so let's stick with 4 chunks.
+            </p>
+
+            <p>
+                So we load anchors into the registers, compare them with code and save in <code>both_x</code>. Now instead of turning each one of them into an integer with <code>_mm_movemask_epi8</code> we can just OR them together and quickly check if it's 0 or not. It's 3 ORs + 1 mask + 1 if vs 4 masks + 4 ifs. Of course it may seem stupid because we have to call <code>_mm_movemask_epi8</code> anyways inside the <code>handle_hits</code>. But remember, whatever happens in <code>handle_hits</code> just doesn't matter performance wise, only fraction of iterations go there (unless you have a really common pattern), what we care about is the outer loop.
+            </p>
+
+            <p>
+                We can also do the same on AVX2, of course AVX2 will have twice as many bytes, so we do 2 prefetches instead of just 1. Other than that the code stays exactly the same so I'll pass on giving you a snippet here.
+            </p>
+
+            <p>
+                Doing that takes us down to 6.2ms, that's 24GB/s of throughput, and that's the point where I ran out of ideas on how to optimize this even further, maybe there's a way not to reload the anchor vecs from stack on every iteration? I have no clue. Anyway 6.2ms is more than enough for me, it got almost 2x faster compared to the normal double anchor which I'm really happy with. To be honest I'm not exactly sure whether I'm not just memory bound at this point. I ran some tools like <code>sysbench</code>, <code>tinymembench</code> and <code>www.cs.virginia.edu/stream/FTP/Code/stream.c</code>, they showed me maximum read between 10GB/s to 20GB/s, but I have no clue how do they benchmark stuff so I couldn't get a definitive maximum value :p
+            </p>
+
+            <p>
+                So I run this read only test, it literally just reads values in a loop. It outputs ~24 GB/s, so I'm just gonna assume that this is my physical RAM limit and there's really no way to optimize it further on my hardware.
+            </p>
+
+<div class="highlight"><pre><span></span><span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">arch</span><span class="p">::</span><span class="n">x86_64</span><span class="p">::</span><span class="o">*</span><span class="p">;</span>
+<span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">hint</span><span class="p">::</span><span class="n">black_box</span><span class="p">;</span>
+<span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">time</span><span class="p">::</span><span class="n">Instant</span><span class="p">;</span>
+
+<span class="cp">#[target_feature(enable = </span><span class="s">"avx2"</span><span class="cp">)]</span>
+<span class="k">unsafe</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">read_all</span><span class="p">(</span><span class="n">buf</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">])</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nc">__m256i</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">buf</span><span class="p">.</span><span class="n">as_ptr</span><span class="p">();</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">a0</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_setzero_si256</span><span class="p">();</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">a1</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_setzero_si256</span><span class="p">();</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">a2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_setzero_si256</span><span class="p">();</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">a3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_setzero_si256</span><span class="p">();</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="k">while</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">128</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="n">buf</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="n">a0</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a0</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
+<span class="w">        </span><span class="n">a1</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a1</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">32</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
+<span class="w">        </span><span class="n">a2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a2</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">64</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
+<span class="w">        </span><span class="n">a3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a3</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">96</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
+<span class="w">        </span><span class="n">i</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">128</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a0</span><span class="p">,</span><span class="w"> </span><span class="n">a1</span><span class="p">),</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a2</span><span class="p">,</span><span class="w"> </span><span class="n">a3</span><span class="p">))</span>
+<span class="p">}</span>
+
+<span class="k">fn</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">buf</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">fs</span><span class="p">::</span><span class="n">read</span><span class="p">(</span><span class="s">"PUKEY.exe"</span><span class="p">).</span><span class="n">unwrap</span><span class="p">();</span><span class="w"> </span><span class="c1">// 145MB sample</span>
+<span class="w">    </span><span class="fm">assert!</span><span class="p">(</span><span class="fm">is_x86_feature_detected!</span><span class="p">(</span><span class="s">"avx2"</span><span class="p">));</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">best</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">f64</span><span class="p">::</span><span class="n">MAX</span><span class="p">;</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="n">_</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="mi">0</span><span class="o">..</span><span class="mi">20</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Instant</span><span class="p">::</span><span class="n">now</span><span class="p">();</span>
+<span class="w">        </span><span class="kd">let</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">unsafe</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">read_all</span><span class="p">(</span><span class="n">black_box</span><span class="p">(</span><span class="o">&amp;</span><span class="n">buf</span><span class="p">))</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="n">black_box</span><span class="p">(</span><span class="n">r</span><span class="p">);</span>
+<span class="w">        </span><span class="n">best</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">best</span><span class="p">.</span><span class="n">min</span><span class="p">(</span><span class="n">t</span><span class="p">.</span><span class="n">elapsed</span><span class="p">().</span><span class="n">as_secs_f64</span><span class="p">());</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="fm">println!</span><span class="p">(</span><span class="s">"best: {:.2} ms, {:.2} GB/s"</span><span class="p">,</span><span class="w"> </span><span class="n">best</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">1e3</span><span class="p">,</span><span class="w"> </span><span class="n">buf</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="kt">f64</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">best</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1e9</span><span class="p">);</span>
+<span class="p">}</span>
+</pre></div>
+
+            </section>
+
+            <section id="final-benchmark">
+                <h2>Final Benchmark</h2>
+
+                So now that's the final table, 8.2ms for SSE2 and 6.2ms for AVX2 on Intel Core I5-10400F 2.90GHz and 16 GB DDR4.
+                <div style="overflow-x: auto">
+                <table class="bench">
+                    <thead>
+                        <tr><th>Method</th><th>Time</th><th>Throughput</th><th>Speedup vs Naive</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Naive</td><td>142.3ms</td><td>1.02 GB/s</td><td>1.0x</td></tr>
+                        <tr><td>SSE2, 1 anchor</td><td>29.4ms</td><td>4.98 GB/s</td><td>4.8x</td></tr>
+                        <tr><td>SSE2, 2 anchors</td><td>20.6ms</td><td>7.22 GB/s</td><td>6.8x</td></tr>
+                        <tr><td>AVX2, 1 anchor</td><td>24.6ms</td><td>6.01 GB/s</td><td>5.7x</td></tr>
+                        <tr><td>AVX2, 2 anchors</td><td>13.1ms</td><td>11.10 GB/s</td><td>10.8x</td></tr>
+                        <tr><td>SSE2 Optimized</td><td>8.2ms</td><td>18.04 GB/s</td><td>17.3x</td></tr>
+                        <tr><td>AVX2 Optimized</td><td>6.2ms</td><td>24.06 GB/s</td><td>22.6x</td></tr>
+                    </tbody>
+                </table>
+                </div>
+
+                <p>
+                    Additionally, same as before, a benchmark from my old ass laptop with Intel Caleron N3450 1.1GHz and 8 GB of DDR3. Again, it doesn't support AVX2.
+                </p>
+
+                <div style="overflow-x: auto">
+                <table class="bench">
+                    <thead>
+                        <tr><th>Method</th><th>Time</th><th>Throughput</th><th>Speedup vs Naive</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Naive</td><td>559.8ms</td><td>0.26 GB/s</td><td>1.0x</td></tr>
+                        <tr><td>SSE2, 1 anchor</td><td>77.1ms</td><td>1.87 GB/s</td><td>7.2x</td></tr>
+                        <tr><td>SSE2, 2 anchors</td><td>71.1ms</td><td>2.03 GB/s</td><td>7.8x</td></tr>
+                        <tr><td>SSE2 Optimized</td><td>28.2ms</td><td>5.16 GB/s</td><td>19.8x</td></tr>
+                    </tbody>
+                </table>
+                </div>
+
+                <p>
+                    And that's it. We went from 142ms down to 6.2ms on a 145MB binary, that's over 22x faster, and about 20x faster on my Celeron laptop too.
+                </p>
+
+                <p>
+                    There's still stuff I haven't explored: multithreading, getting rid of those leftover stack loads, or AVX-512. I'm not going to try any of it though. Multithreading isn't doable in my use case, I have no clue how to get rid of the stack loads, and none of my computers support AVX-512. But feel free to give it a shot. At ~24GB/s I suspect I'm just capped at what single core can pull out of RAM anyway.
+                </p>
+
+                <p>
+                    Also I think the biggest possible optimization here is just doing less work :p. Scan only .text section of an executable, and of course pick rare anchors, not <code>0x48</code> or <code>0x90</code> which are everywhere in assembly.
+                </p>
+                
+                <p>
+                    What surprised me the most is that one of the biggest speedups for double anchors came from slapping a couple of attributes on a function. So next time your loop runs slower than expected, open it in IDA and see what abomination the compiler decided to create instead of searching for a fancier algorithm :p
+                </p>
+
+                <p>
+                    Thanks for reading! If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or just want to chat, shoot me a message on telegram (@breslau10) or discord (zydak2137).
                 </p>
             </section>
 
