@@ -38,10 +38,16 @@ let verify_rest = |start: usize| {
     let mut pattern_cursor = 0;
     while pattern_cursor < pattern_mask.len()
     {
-        let pattern_mask_vec = unsafe { _mm_loadu_si128(pattern_mask.as_ptr().add(pattern_cursor) as *const __m128i) };
-        let wildcard_mask_vec = unsafe { _mm_loadu_si128(wildcard_mask.as_ptr().add(pattern_cursor) as *const __m128i) };
+        let pattern_mask_vec = unsafe {
+            _mm_loadu_si128(pattern_mask.as_ptr().add(pattern_cursor) as *const __m128i)
+        };
+        let wildcard_mask_vec = unsafe {
+            _mm_loadu_si128(wildcard_mask.as_ptr().add(pattern_cursor) as *const __m128i)
+        };
 
-        let code_vec = unsafe { _mm_loadu_si128(code.as_ptr().add(start + pattern_cursor) as *const __m128i ) };
+        let code_vec = unsafe {
+            _mm_loadu_si128(code.as_ptr().add(start + pattern_cursor) as *const __m128i )
+        };
         let wildcard_and = unsafe { _mm_and_si128(code_vec, wildcard_mask_vec) };
         let eq = unsafe { _mm_cmpeq_epi8(wildcard_and, pattern_mask_vec) };
 

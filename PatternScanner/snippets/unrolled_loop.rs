@@ -63,7 +63,7 @@ pub fn scan_sse2_double_anchor(code: &[u8], pattern: &[u8]) -> Vec<usize> {
 
     let mut i: usize = 0;
     const PREFETCH_OFFSET: usize = 2048;
-    let last_possible_prefetch: usize = code.len().saturating_sub(anchor_first.max(anchor_last) + PREFETCH_OFFSET + 64);
+    let last_possible_prefetch = code.len().saturating_sub(anchor_first.max(anchor_last) + PREFETCH_OFFSET + 64);
     let prefetch_limit: usize = last_possible_prefetch.min(last_possible_start.saturating_sub(64));
     while i < prefetch_limit {
 
