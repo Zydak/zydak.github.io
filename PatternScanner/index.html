@@ -51,7 +51,7 @@
                     For the lack of better name here let's call this approach naive. It's the simplest one, literally just 2 nested for loops. First we loop through the entire code, and for each byte of code we see if the next bytes match our pattern. That's it, the most simple and logical approach to the problem.
                 </p>
                 <p>
-                    Also in pattern scanners one of the most important features are wildcards, ability to replace a byte with ?? and make it match any value. So we're also going to handle these.
+                    Also in pattern scanners one of the most important features are wildcards: an ability to replace a byte with ?? and make it match any value. So we're also going to handle these.
                 </p>
 
 <div class="highlight"><pre><span></span><span class="k">fn</span><span class="w"> </span><span class="nf">hex_pair_to_u8</span><span class="p">(</span><span class="n">data</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="p">[</span><span class="kt">u8</span><span class="p">])</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="kt">u8</span><span class="p">,</span><span class="w"> </span><span class="nb">Box</span><span class="o">&lt;</span><span class="k">dyn</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">error</span><span class="p">::</span><span class="n">Error</span><span class="o">&gt;&gt;</span><span class="w"> </span><span class="p">{</span>
@@ -125,7 +125,7 @@
 
 
             <p>
-                As you can see it's pretty simple tho a bit clanky. It starts by pre processing the input string (yes pattern: &[u8] is a string, it's not marked as str because rust doesn't allow indexing strings) into something we can work with, we definitely do not want any string processing inside the hot loop. Since we also want to support wildcards we have to store pattern as u16 not u8, there's just no way to fit 257 values into an 8 bit integer. After the initial pre parse all that's left to do are the aforementioned nested loops, simple stuff.
+                As you can see it's pretty simple tho a bit clanky. It starts by pre processing the input string (yes pattern: &[u8] is a string, it's not marked as str because rust doesn't allow indexing strings) into something we can work with, we definitely do not want any string processing inside the hot loop. Since we also want to support wildcards we have to store pattern as u16 not u8, there's just no way to fit 257 values into an 8 bit integer, and we need 256 for bytes + 1 to somehow mark the wildcard. After the initial pre parse all that's left to do are the aforementioned nested loops, simple stuff.
             </p>
             <p>
                 Obviously being the simplest approach it's not the most efficient one. There are 2 ways to speed it up: Either make this multithreaded or vectorize it. Multithreading is simple, every comparison is completely independent of the others, so all there is to do is just split the code into a couple of sections and give one to each thread. Vectorization is more tricky tho.
@@ -248,7 +248,7 @@
                 </p>
 
                 <p>
-                    First we load the code into an SSE register, tho we need to handle one edge case here: what if the anchor is not the first byte? What if the first byte is a wildcard? In that case we can't use it as an anchor. So we have to get a non index 0 wildcard. In that case we load the code at load i + anchor index instead of just i. If it doesn't make sense why, here's a diagram:
+                    First we load the code into an SSE register, tho we need to handle one edge case here: what if the anchor is not the first byte? What if the first byte is a wildcard? In that case we can't use it as an anchor. So we have to get a non index 0 anchor. In that case we load the code at i + anchor index instead of just i. If it doesn't make sense why, here's a diagram:
                 </p>
 
                 <div class="lanes" style="--n: 2">
@@ -264,7 +264,7 @@
                 <p>
                     By eye we can see that the match begins at index 2 which is 1D, but look what happens if we load it without + anchor:
                 </p>
-                
+
                 <div class="lanes" style="--n: 6">
                     <span class="label">Code SSE2</span>
                     <span class="c">48</span><span class="c">8B</span><span class="c">1D</span><span class="c ok">05</span><span class="c">E8</span><span class="c">33</span>
@@ -310,6 +310,10 @@
                         <div class="l"><span class="c bad">00</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span></div>
                     </div>
                 </div>
+
+                <p>
+                    That's why we always load code at i + anchor index.
+                </p>
 
                 <p>
                     So, after we load the shifted code into the register, we do <code>_mm_cmpeq_epi8</code> on it with our anchor register. This gives us a 128 bit result, where each byte is either <code>0x00</code> on mismatch, or <code>0xFF</code> on match. To make things easier and faster we can call <code>_mm_movemask_epi8</code>, which compresses these 8 bit <code>0x00</code> and <code>0xFF</code> values into just a single bit. This way we get a <code>u16</code> where each bit is a candidate index.
@@ -568,7 +572,7 @@
             </p>
 
             <p>
-                The code is almost the exact same as for single anchor version, all we have to do is to load second anchor into another SSE2 buffer and and it with our first result.
+                The code is almost the exact same as for single anchor version, all we have to do is to load second anchor into another SSE2 buffer and AND it with our first result.
             </p>
 
             <div class="lanes" style="--n: 4">
@@ -630,7 +634,7 @@
                     <div class="l"><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span><span class="c ok">FF</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span><span class="c bad">00</span></div>
                 </div>
             </div>
-            
+
             <p>
                 Now we just AND these 2 guys together:
             </p>
@@ -767,7 +771,7 @@
                 </div>
 
                 <p>
-                    Can this be optimized even more? For sure, is it worth to optimize it even more in my case? Not really, I can't really add multithreading because it will be a mess to run this from something like DllMain and the hooked process in general. And doing any more optimizations in the current scan functions would require me looking at the actual assembly. The goal for this was to scan a game, game executables rarely go over 100MBs, and even then you're only scanning .text section which is a fraction of that. Having throughput of over 10GBs is WAY more than enough to finish all scans in sub seconds. That said, why not try at least? Low level optimizations are always fun, and what's the harm if I'm already here.
+                    Can this be optimized even more? For sure, is it worth to optimize it even more in my case? Not really, I can't really add multithreading because it will be a mess to run this from something like DllMain and the hooked process in general. The goal for this was to scan a game, game executables rarely go over 100MBs, and even then you're only scanning .text section which is a fraction of that. Having throughput of over 10GBs is WAY more than enough to finish all scans in sub seconds. That said, why not try at least? Low level optimizations are always fun, and what's the harm if I'm already here.
                 </p>
 
                 <p>
@@ -779,7 +783,7 @@
                 <h2>Fighting With The Compiler</h2>
 
                 <p>
-                    Measuring this witha profiler didn't discover any signular hot spot, the entire loop was taking all the time but not a single operation stood out. Then spinning up IDA and looking into the hot loop I saw an absolute horror:
+                    Measuring this witha profiler didn't discover any signular hot spot, the entire loop was taking all the time but not a single operation stood out. Then spinning up IDA and looking into that hot loop in more detail I saw an absolute horror:
                 </p>
 
                 <div class="centered-container column">
@@ -788,7 +792,7 @@
                 </div>
 
                 <p>
-                    As you can see on the image above there's an insane amount of stack movement in that loop, we don't want that. This loop has 4729806 iterations (on AVX2, 2x more on SSE2), we do not want to touch the stack in there at all if possible and keep everything inside the GPRs. But why did the compiler decide to put all that shit on the stack instead? Well, it's because of our <code>verife_rest</code> lamda. If you look closely at the image above, some of the variables that are changed aren't even used in that loop. Like <code>var_E8</code> or <code>var_C8</code> and a lot more. These are actually arguments for our <code>verify_rest</code> lambda which got inlined at <code>loc_1B3FF</code>. The compiler just assumed that this will be faster. What the compiler didn't know is that across 4729806 iterations of this loop, verify is being called barely 1014 times, thats 0.02% of iterations. And yet the entire loop is heavily optimized for that single call. This is just fucking stupid, verify lambda takes in 11 arguments (if I'm counting correctly?), and all of them are pretty much ready in registers all the time, but there are only 14GPRs on x64, so the outer loop gets starved to death. To fix that we have to throw <code>verify_rest</code> into a separate function, mark it as no inline, and most importantly, slap <code>#[cold]</code> attribute on it. This way the compiler will know that this code path is very rarely called and will optimize stuff specifically for that use case.
+                    As you can see on the image above there's an insane amount of stack movement in that loop, we don't want that. This loop has 4729806 iterations (on AVX2, 2x more on SSE2), we do not want to touch the stack in there at all if possible and keep everything inside the GPRs. But why did the compiler decide to put all that shit on the stack instead? Well, it's because of our <code>verife_rest</code> lamda. If you look closely at the image above, some of the variables that are changed aren't even used in that loop. Like <code>var_E8</code> or <code>var_C8</code> and a lot more. These are actually arguments for our <code>verify_rest</code> lambda which got inlined at <code>loc_1B3FF</code>, it's called only once, and compilers love to inline functions like these. The compiler just assumed that this will be faster. What the compiler didn't know is that across 4729806 iterations of this loop, verify is being called barely 1014 times, thats 0.02% of iterations. And yet the entire loop is heavily optimized for that single call. This is just fucking stupid, verify lambda takes in 11 arguments (if I'm counting correctly?), and all of them are pretty much ready in registers all the time, but there are only 14GPRs on x64, so the outer loop gets starved to death. To fix that we have to throw <code>verify_rest</code> into a separate function, mark it as no inline, and most importantly, slap <code>#[cold]</code> attribute on it. This way the compiler will know that this code path is very rarely called and will optimize stuff specifically for that use case.
                 </p>
 
 <div class="highlight"><pre><span></span><span class="cp">#[cold]</span>
@@ -821,18 +825,18 @@
                 </div>
 
                 <p>
-                    After simply replacing lambda with this function we're golden. We're down to 9ms average on AVX2, which means almost 16 GB/s of throughput, kinda insane if you ask me. Look at that loop now, every param for the <code>handle_hits</code> is guarded with that <code>jz</code> at <code>0x1B51B</code>. And most importantly we have a whopping 0 writes to stack during the outer loop, there are also far less operations, we only do work that is needed for outer loop to function, everything that's needed for verify got moved after that guard. There are still some stack loads which I'm not really sure how to optimize out or whether it's even possible honestly. I do not have that much knowledge about compilers sadly :/
+                    After simply replacing lambda with this function we're golden. We're down to 9ms average on AVX2, 4ms faster, that's almost 16 GB/s of throughput, kinda insane if you ask me. Look at that loop now, every argument for <code>handle_hits</code> is guarded with that <code>jz</code> at <code>0x1B51B</code>, nothing is ready to go before hand. But most importantly we have a whopping 0 writes to stack during the outer loop, there are also far less operations, we only do work that is needed for outer loop to function, everything that's needed for verify got moved after that guard. There are still some stack loads which I'm not really sure how to optimize out or whether it's even possible honestly. The reload of anchors into ymm on every iteration is especially painful since they do not change at all, like ever. But the compiler still decided to reload them on every iteration. I do not have that much knowledge about compilers to fix this sadly :/
                 </p>
 
                 <p>
-                    So that one was easy, we got almost 4ms just by placing 2 attributes on a function. But next one is even easier. It's memory prefetch, of course CPU has it's own built in memory prefetcher, but I'm really no expert here as to say why the fuck isn't it prefetching me my memory, iirc the prefetcher is forbidden from crossing page boundaries? Which are 4KB, so our 145MB sample crosses the boundary around 36k times in less than 10ms now. It's either that or we're just going too fast for it to catch up. Anyway, calling <code>_mm_prefetch</code> into L1 cache with 2KB offset seems to do the trick. I'm not sure why exactly L1 and why exactly 2KB offset, I'm not the expert here exactly, I just tested all caches and different offsets and this one seemed to work the fastest. Calling that at the top of the loop takes us down to 7.6ms, which is 19GB/s, another 2ms down.
+                    Anyways, that one was easy, we got almost 4ms just by placing 2 attributes on a function. But next one is even easier. It's memory prefetch, of course CPU has it's own built in memory prefetcher, but I'm really no expert here as to say why the fuck isn't it prefetching me my memory, iirc the prefetcher is forbidden from crossing page boundaries? Which are 4KB, so our 145MB sample crosses the boundary around 36k times in less than 10ms now. It's either that or we're just going too fast for it to catch up. Anyway, calling <code>_mm_prefetch</code> into L1 cache with 2KB offset seems to do the trick. I'm not sure why exactly L1 and why exactly 2KB offset, I'm not the expert here exactly, I just tested all caches and different offsets and this one seemed to work the fastest. Calling that at the top of the loop takes us down to 7.6ms, which is 19GB/s, another 2ms down.
                 </p>
 
 <div class="highlight"><pre><span></span><span class="n">_mm_prefetch</span><span class="p">::</span><span class="o">&lt;</span><span class="n">_MM_HINT_T0</span><span class="o">&gt;</span><span class="p">(</span><span class="n">code</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">2048</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="kt">i8</span><span class="p">);</span>
 </pre></div>
 
                 <p>
-                    But doing this is pretty inefficient. Memory prefetch fetches a line of 64 bytes if I'm not mistaken. SSE2 uses only 16, and AVX2 does 32. So we're wasting shit ton of that prefetch, we're basically re-prefetching the same memory all the time. Also I do not know how or whether it's even possible to stop these stack loads into <code>ymm</code> regs on each iteration. So that got me thinking. Why not just unroll that loop a little bit? So instead of loading anchor vecs into ymm from stack just to use them once and go to the next iteration, why not use them multiple times? Less iterations means far less of these fuckass stack loads.
+                    But doing this is pretty inefficient. Memory prefetch fetches a line of 64 bytes if I'm not mistaken. SSE2 uses only 16, and AVX2 does 32. So we're wasting shit ton of that prefetch, we're basically re-prefetching the same memory all the time. Also, as I mentioned above, I do not know how or whether it's even possible to stop these stack loads into <code>ymm</code> regs on each iteration. So these 2 issues got me thinking. Why not just unroll that loop a little bit? So instead of compiler reloading my anchor vecs into ymm from stack just to use them once and go to the next iteration, why not make the compiler use them multiple times? Less iterations means far less of these fuckass stack loads.
                 </p>
 
                 <p>
@@ -975,7 +979,7 @@
             </p>
 
             <p>
-                Doing that takes us down to 6.2ms, that's 23GB/s of throughput, and that's the point where I ran out of ideas on how to optimize this even further, maybe there's a way not to reload the anchor vecs from stack on every iteration? I have no clue. Anyway 6.2ms is more than enough for me, it got almost 2x faster compared to the normal double anchor which I'm really happy with. To be honest I'm not exactly sure whether I'm not just memory bound at this point. I ran some tools like <code>sysbench</code>, <code>tinymembench</code> and <code>www.cs.virginia.edu/stream/FTP/Code/stream.c</code>, they showed me maximum read between 10GB/s to 20GB/s, but I'm really not sure how they work and what EXACTLY do they benchmark so I couldn't get a definitive maximum value.
+                Doing that takes us down to 6.2ms, that's 23GB/s of throughput, and that's the point where I ran out of ideas on how to optimize this even further, maybe there's a way not to reload the anchor vecs from stack on every iteration? I have no clue. Anyway 6.2ms is more than enough for me, it got almost 2x faster compared to the normal double anchor which I'm really happy with. To be honest I'm not exactly sure whether I'm not just memory bound for a single core at this point. I ran some tools like <code>sysbench</code>, <code>tinymembench</code> and <code>www.cs.virginia.edu/stream/FTP/Code/stream.c</code>, they showed me maximum read between 10GB/s to 20GB/s, but I'm really not sure how they work and what EXACTLY do they benchmark so I couldn't get a definitive maximum value.
             </p>
 
             <p>
@@ -1067,19 +1071,19 @@
                 </p>
 
                 <p>
-                    There's still stuff I haven't explored: multithreading, getting rid of those leftover stack loads, or AVX-512. I'm not going to try any of it though. Multithreading isn't doable in my use case, I have no clue how to get rid of the stack loads, and none of my computers support AVX-512. But feel free to give it a shot. At ~23GB/s I suspect I'm just capped at what single core can pull out of RAM anyway.
+                    There's still stuff I haven't explored: multithreading, getting rid of those leftover stack loads, or AVX-512. I'm not going to try any of it though. Multithreading isn't doable in my use case, I have no clue how to get rid of the stack loads, and none of my computers support AVX-512. But feel free to give it a shot. At ~23GB/s I suspect I'm just capped at what a single core can pull out of RAM anyway.
                 </p>
 
                 <p>
                     Also I think the biggest possible optimization here is just doing less work. Scan only .text section of an executable, and of course pick rare anchors, not <code>0x48</code> or <code>0x90</code> which are everywhere in assembly.
                 </p>
-                
+
                 <p>
-                    What surprised me the most is that one of the biggest speedups for double anchors came from slapping a couple of attributes on a function to stop compiler from generating dogshit assembly. So next time your loop runs slower than expected, open it in IDA and see what abomination the compiler decided to create instead of searching for a fancier algorithm.
+                    What surprised me the most is that one of the biggest speedups for double anchors came from slapping a couple of attributes on a function to stop compiler from generating dogshit assembly. So next time your loop runs slower than expected, maybe try opening it in IDA and see what abomination the compiler decided to create.
                 </p>
 
                 <p>
-                    Thanks for reading. If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or maybe something else, shoot me a message on telegram (@breslau10) or discord (zydak2137).
+                Full source is on my <a href="https://github.com/Zydak/BinaryUtilities/blob/main/src/scanner/mod.rs">github</a>. If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or maybe something else, shoot me a message on telegram (@breslau10) or discord (zydak2137). Thanks for reading.
                 </p>
             </section>
 
