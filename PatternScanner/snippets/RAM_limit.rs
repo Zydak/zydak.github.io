@@ -11,13 +11,13 @@ unsafe fn read_all(buf: &[u8]) -> __m256i {
     let mut a3 = _mm256_setzero_si256();
     let mut i = 0;
     while i + 128 <= buf.len() {
-        a0 = _mm256_or_si256(a0, _mm256_loadu_si256(p.add(i) as *const __m256i));
-        a1 = _mm256_or_si256(a1, _mm256_loadu_si256(p.add(i + 32) as *const __m256i));
-        a2 = _mm256_or_si256(a2, _mm256_loadu_si256(p.add(i + 64) as *const __m256i));
-        a3 = _mm256_or_si256(a3, _mm256_loadu_si256(p.add(i + 96) as *const __m256i));
+        a0 = _mm256_xor_si256(a0, _mm256_loadu_si256(p.add(i) as *const __m256i));
+        a1 = _mm256_xor_si256(a1, _mm256_loadu_si256(p.add(i + 32) as *const __m256i));
+        a2 = _mm256_xor_si256(a2, _mm256_loadu_si256(p.add(i + 64) as *const __m256i));
+        a3 = _mm256_xor_si256(a3, _mm256_loadu_si256(p.add(i + 96) as *const __m256i));
         i += 128;
     }
-    _mm256_or_si256(_mm256_or_si256(a0, a1), _mm256_or_si256(a2, a3))
+    _mm256_xor_si256(_mm256_xor_si256(a0, a1), _mm256_xor_si256(a2, a3))
 }
 
 fn main() {

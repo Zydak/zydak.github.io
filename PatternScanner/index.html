@@ -735,7 +735,7 @@
                 <h2>Benchmark</h2>
 
                 <p>
-                    All benchmarks were done on Intel Core I5-10400F 2.90GHz and 16 GB DDR4. Each method was supposed to find 32 byte pattern <code>C0 EB 21 49 83 3F 00 0F 9F C0 EB 18 48 8B 43 30 84 D2 74 08 49 3B 07 0F 9C C0 EB 08 48 C1 E8 3F</code> inside a 145MBs unreal engine game binary at offset <code>0x05B00600</code> and averaged over 10 iterations. I think it's more or less realistic scenario for games.
+                    All benchmarks were done on Intel Core I5-10400F 2.90GHz and 16 GB Dual Channel DDR4 2666. Each method was supposed to find 32 byte pattern <code>C0 EB 21 49 83 3F 00 0F 9F C0 EB 18 48 8B 43 30 84 D2 74 08 49 3B 07 0F 9C C0 EB 08 48 C1 E8 3F</code> inside a 145MBs unreal engine game binary at offset <code>0x05B00600</code> and averaged over 10 iterations. I think it's more or less realistic scenario for games.
                 </p>
 
                 <div style="overflow-x: auto">
@@ -979,11 +979,11 @@
             </p>
 
             <p>
-                Doing that takes us down to 6.2ms, that's 23GB/s of throughput, and that's the point where I ran out of ideas on how to optimize this even further, maybe there's a way not to reload the anchor vecs from stack on every iteration? I have no clue. Anyway 6.2ms is more than enough for me, it got almost 2x faster compared to the normal double anchor which I'm really happy with. To be honest I'm not exactly sure whether I'm not just memory bound for a single core at this point. I ran some tools like <code>sysbench</code>, <code>tinymembench</code> and <code>www.cs.virginia.edu/stream/FTP/Code/stream.c</code>, they showed me maximum read between 10GB/s to 20GB/s, but I'm really not sure how they work and what EXACTLY do they benchmark so I couldn't get a definitive maximum value.
+                Doing that takes us down to 6.2ms, that's 23GB/s of throughput, and that's the point where I ran out of ideas on how to optimize this even further, maybe there's a way not to reload the anchor vecs from stack on every iteration? I have no clue. Anyway 6.2ms is more than enough for me, it got almost 2x faster compared to the normal double anchor which I'm really happy with. I started to suspect that I'm just memory bound at this point. So I ran some tools like <code>sysbench</code>, <code>tinymembench</code> and <code>www.cs.virginia.edu/stream/FTP/Code/stream.c</code>, they showed me maximum read between 10GB/s to 20GB/s, but I'm really not sure how they work and what EXACTLY do they benchmark so I couldn't get a definitive maximum value.
             </p>
 
             <p>
-                So I ran this read only test, it literally just reads values in a loop. It outputs ~23 GB/s 6.17ms best time, that's not even 0.1ms away from my scanner, so I'm just gonna assume that this is my physical RAM limit and there's really no way to optimize it further on my hardware. Tho I really have no fucking clue about validity of this test. If you think this is dumb as shit let me know.
+                So I ran this read only test, it literally just reads values in a loop. It outputs ~23 GB/s 6.17ms best time, that's not even 0.1ms away from my scanner.
             </p>
 
 <div class="highlight"><pre><span></span><span class="k">use</span><span class="w"> </span><span class="n">std</span><span class="p">::</span><span class="n">arch</span><span class="p">::</span><span class="n">x86_64</span><span class="p">::</span><span class="o">*</span><span class="p">;</span>
@@ -999,13 +999,13 @@
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">a3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_setzero_si256</span><span class="p">();</span>
 <span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="k">mut</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
 <span class="w">    </span><span class="k">while</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">128</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="n">buf</span><span class="p">.</span><span class="n">len</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="n">a0</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a0</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
-<span class="w">        </span><span class="n">a1</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a1</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">32</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
-<span class="w">        </span><span class="n">a2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a2</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">64</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
-<span class="w">        </span><span class="n">a3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a3</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">96</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
+<span class="w">        </span><span class="n">a0</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_xor_si256</span><span class="p">(</span><span class="n">a0</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
+<span class="w">        </span><span class="n">a1</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_xor_si256</span><span class="p">(</span><span class="n">a1</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">32</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
+<span class="w">        </span><span class="n">a2</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_xor_si256</span><span class="p">(</span><span class="n">a2</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">64</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
+<span class="w">        </span><span class="n">a3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_mm256_xor_si256</span><span class="p">(</span><span class="n">a3</span><span class="p">,</span><span class="w"> </span><span class="n">_mm256_loadu_si256</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">96</span><span class="p">)</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="o">*</span><span class="k">const</span><span class="w"> </span><span class="n">__m256i</span><span class="p">));</span>
 <span class="w">        </span><span class="n">i</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">128</span><span class="p">;</span>
 <span class="w">    </span><span class="p">}</span>
-<span class="w">    </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a0</span><span class="p">,</span><span class="w"> </span><span class="n">a1</span><span class="p">),</span><span class="w"> </span><span class="n">_mm256_or_si256</span><span class="p">(</span><span class="n">a2</span><span class="p">,</span><span class="w"> </span><span class="n">a3</span><span class="p">))</span>
+<span class="w">    </span><span class="n">_mm256_xor_si256</span><span class="p">(</span><span class="n">_mm256_xor_si256</span><span class="p">(</span><span class="n">a0</span><span class="p">,</span><span class="w"> </span><span class="n">a1</span><span class="p">),</span><span class="w"> </span><span class="n">_mm256_xor_si256</span><span class="p">(</span><span class="n">a2</span><span class="p">,</span><span class="w"> </span><span class="n">a3</span><span class="p">))</span>
 <span class="p">}</span>
 
 <span class="k">fn</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
@@ -1022,13 +1022,33 @@
 <span class="p">}</span>
 </pre></div>
 
+            <p>
+                This strongly suggests that were memory bound. But the definitive test is scanning smaller buffers. If our sample buffer is small enough, it will fit inside a CPU cache, that way there is no memory fetch at all, meaning that we can't be memory bound there. So if the performance on the smaller sample size will be the same, it means we're compute bound. If it will be faster it means we were memory bound.
+            </p>
+
+            <p>
+                My CPU L3 cache size is 12MB, so let's do 8MB buffer so there's some free space left since our scanner is not the only thing occupying memory on the system. We first warm up the memory by touching it a couple of times so it already sits in the L3 cache before we even start scanning. Doing that bumps the throughput up to 45 GB/s! Raw read limit on L3 is around 50GB/s so it's not too far off. This means that we were just memory bound at 145 MB sample. Removing the memory fetch from our equation increases the throughput. L2 is also faster with ~30 GB/s.
+            </p>
+
+            <p>
+                Unfortunately on L1 (24KB) the throughput is actually less than before, but that's not because of the memory. It's because my scanner is just not made for buffers this small. There are vector allocations inside that scan function, some stuff happens before the loop, the pattern has to be parsed and so on. And believe it or not, but this makes a huge difference, because scanning 24KB buffer takes my scanner 3 microseconds. Most of that time is not even spent in our hot loop. Optimizng 3 microseconds is not even worth a breath so I'll pass on that. But, if you want to for some reason, it's possible, throughput of my scanner on 24KB is ~7 GB/s, the raw read throughput is around 200 GB/s. Tho take these numbers with a grain of salt, we're going into single microseconds territory, it's pretty hard to time this perfectly on scales this small.
+            </p>
+
+            <p>
+                The important part is that we're memory bound on buffers that do not fit inside the cache, which will be the case with most of the games out there, so there's physically no way to optimize this further for that use case. For buffers that do fit the cache, they will be scanned at 45 GB/s which is almost the raw read ceiling too, and if the binary is below that, the raw throughput falls off, but it will take a couple of microseconds anyway in which case we do not care about the throughput. So no matter the case the actual scan time is really great. That's a pretty good result if you ask me.
+            </p>
+
+            <p>
+                I also tested it against <code>memchr</code>. I anchored <code>memchr</code> at 0x9F, mine was faster by around a millisecond on a 145MB buffer, more or less equal on buffers ~8MB that fit the cache, then lagged a couple of microseconds behind <code>memchr</code> on buffer sizes below 8 MB. So I think it's a success considering <code>memchr</code> doesn't even support wildcards.
+            </p>
+
             </section>
 
             <section id="final-benchmark">
                 <h2>Final Benchmark</h2>
 
                 <p>
-                    So now that's the final table, 8.2ms for SSE2 and 6.2ms for AVX2 on Intel Core I5-10400F 2.90GHz and 16 GB DDR4.
+                    So now that's the final table, 145 MB unreal engine game binary, 8.2ms for SSE2 and 6.2ms for AVX2 on Intel Core I5-10400F 2.90GHz and 16 GB Dual Channel DDR4 2666.
                 </p>
 
                 <div style="overflow-x: auto">
@@ -1071,7 +1091,7 @@
                 </p>
 
                 <p>
-                    There's still stuff I haven't explored: multithreading, getting rid of those leftover stack loads, or AVX-512. I'm not going to try any of it though. Multithreading isn't doable in my use case, I have no clue how to get rid of the stack loads, and none of my computers support AVX-512. But feel free to give it a shot. At ~23GB/s I suspect I'm just capped at what a single core can pull out of RAM anyway.
+                    There's still stuff I haven't explored: multithreading, getting rid of those leftover stack loads, or AVX-512. I'm not going to try any of it though. Multithreading isn't doable in my use case, I have no clue how to get rid of the stack loads, and none of my computers support AVX-512. But feel free to give it a shot. Not that it's important since we're memory bound at this point.
                 </p>
 
                 <p>
@@ -1083,7 +1103,7 @@
                 </p>
 
                 <p>
-                Full source is on my <a href="https://github.com/Zydak/BinaryUtilities/blob/main/src/scanner/mod.rs">github</a>. If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or maybe something else, shoot me a message on telegram (@breslau10) or discord (zydak2137). Thanks for reading.
+                    Full source is on my <a href="https://github.com/Zydak/BinaryUtilities/blob/main/src/scanner/mod.rs">github</a>. If you've got any questions, found a mistake, have an idea on how to squeeze out even more performance, or maybe something else, shoot me a message on telegram (@breslau10) or discord (zydak2137). Thanks for reading.
                 </p>
             </section>
 
