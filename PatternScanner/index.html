@@ -1089,5 +1089,102 @@
 
         </div>
     </div>
+    <script>
+        (function () {
+            const MIN_ZOOM = 0.4;
+            const MAX_ZOOM = 2.0;
+            const STEP = 0.1;
+
+            document.querySelectorAll('.highlight').forEach(function (block) {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'code-zoom-box';
+
+                const toolbar = document.createElement('div');
+                toolbar.className = 'code-toolbar';
+
+                const zoomOutBtn = document.createElement('button');
+                zoomOutBtn.type = 'button';
+                zoomOutBtn.textContent = '−';
+                zoomOutBtn.setAttribute('aria-label', 'Zoom out code');
+
+                const resetBtn = document.createElement('button');
+                resetBtn.type = 'button';
+                resetBtn.className = 'code-zoom-reset';
+                resetBtn.textContent = '100%';
+                resetBtn.setAttribute('aria-label', 'Reset code zoom');
+
+                const zoomInBtn = document.createElement('button');
+                zoomInBtn.type = 'button';
+                zoomInBtn.textContent = '+';
+                zoomInBtn.setAttribute('aria-label', 'Zoom in code');
+
+                toolbar.appendChild(zoomOutBtn);
+                toolbar.appendChild(resetBtn);
+                toolbar.appendChild(zoomInBtn);
+
+                block.parentNode.insertBefore(wrapper, block);
+                wrapper.appendChild(toolbar);
+                wrapper.appendChild(block);
+
+                let zoom = 1;
+                function applyZoom(nextZoom) {
+                    zoom = Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom)) * 100) / 100;
+                    block.style.setProperty('--code-zoom', zoom);
+                    resetBtn.textContent = Math.round(zoom * 100) + '%';
+                    zoomOutBtn.disabled = zoom <= MIN_ZOOM;
+                    zoomInBtn.disabled = zoom >= MAX_ZOOM;
+                }
+
+                zoomOutBtn.addEventListener('click', function () {
+                    applyZoom(zoom - STEP);
+                });
+                zoomInBtn.addEventListener('click', function () {
+                    applyZoom(zoom + STEP);
+                });
+                resetBtn.addEventListener('click', function () {
+                    applyZoom(1);
+                });
+
+                let isPinching = false;
+                let startDist = 0;
+                let startZoom = 1;
+
+                function touchDistance(t1, t2) {
+                    const dx = t1.clientX - t2.clientX;
+                    const dy = t1.clientY - t2.clientY;
+                    return Math.hypot(dx, dy);
+                }
+
+                block.addEventListener('touchstart', function (e) {
+                    if (
+                        e.touches.length === 2 &&
+                        block.contains(e.touches[0].target) &&
+                        block.contains(e.touches[1].target)
+                    ) {
+                        isPinching = true;
+                        startDist = touchDistance(e.touches[0], e.touches[1]);
+                        startZoom = zoom;
+                    }
+                }, { passive: true });
+
+                block.addEventListener('touchmove', function (e) {
+                    if (isPinching && e.touches.length === 2 && startDist > 0) {
+                        e.preventDefault();
+                        const dist = touchDistance(e.touches[0], e.touches[1]);
+                        applyZoom(startZoom * (dist / startDist));
+                    }
+                }, { passive: false });
+
+                function endPinch(e) {
+                    if (e.touches.length < 2) {
+                        isPinching = false;
+                    }
+                }
+
+                block.addEventListener('touchend', endPinch, { passive: true });
+                block.addEventListener('touchcancel', endPinch, { passive: true });
+            });
+        })();
+    </script>
 </body>
 </html>

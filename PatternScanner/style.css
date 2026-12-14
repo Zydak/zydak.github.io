@@ -229,6 +229,7 @@ p {
     max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
     margin: 1em 0;
 }
 
@@ -237,6 +238,74 @@ p {
     width: max-content;
     min-width: 100%;
     padding-bottom: 6px;
+    font-size: calc(0.85rem * var(--code-zoom, 1));
+    line-height: 1.35;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+.code-zoom-box {
+    margin: 20px 0;
+    border: 1px solid #333333;
+    background-color: #0b0b0b;
+    max-width: 100%;
+}
+
+.code-zoom-box .highlight {
+    margin: 0;
+}
+
+.code-zoom-box .highlight pre {
+    padding: 12px 14px;
+    box-sizing: border-box;
+}
+
+.code-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    background-color: #161616;
+    border-bottom: 1px solid #2b2b2b;
+}
+
+.code-toolbar button {
+    background-color: #262626;
+    color: rgb(220, 220, 220);
+    border: 1px solid #4a4a4a;
+    font-family: monospace;
+    font-size: 13px;
+    line-height: 1;
+    min-width: 28px;
+    min-height: 26px;
+    padding: 4px 8px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.code-toolbar button:hover:not(:disabled) {
+    background-color: #363636;
+    color: white;
+}
+
+.code-toolbar button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.code-toolbar .code-zoom-reset {
+    min-width: 48px;
+    text-align: center;
+    background-color: transparent;
+    border-color: transparent;
+    color: rgb(170, 170, 170);
+}
+
+.code-toolbar .code-zoom-reset:hover:not(:disabled) {
+    background-color: #262626;
+    border-color: #4a4a4a;
+    color: white;
 }
 
 /* Lists */
@@ -269,13 +338,8 @@ li {
 /* Responsive Design */
 @media (max-width: 768px) {
     .container {
-        width: calc(100% - 20px);
+        width: calc(100%);
         padding: 15px;
-    }
-
-    .content {
-        margin-left: 0;
-        margin-right: 0;
     }
 
     .lanes {
