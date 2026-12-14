@@ -1,5 +1,5 @@
 body {
-    width: 100vw;
+    width: 100%;
     min-height: 100vh;
     margin: 0;
     padding: 0;
@@ -38,6 +38,7 @@ body {
 }
 
 .container {
+    box-sizing: border-box;
     max-width: 1200px;
     margin: 10px auto;
     padding: 25px;
@@ -184,6 +185,11 @@ p {
     margin: 15px 0;
     color: rgb(200, 200, 200);
     text-align: justify;
+    overflow-wrap: break-word;
+}
+
+:not(pre) > code {
+    overflow-wrap: anywhere;
 }
 
 /* Math Equations */
@@ -191,6 +197,7 @@ p {
     text-align: center;
     margin: 25px 0;
     font-size: 1.1em;
+    max-width: 100%;
     overflow-x: auto;
 }
 
@@ -200,6 +207,7 @@ p {
     border: 2px inset #333333;
     border-radius: 0;
     margin: 20px 0;
+    max-width: 100%;
     overflow-x: auto;
 }
 
@@ -217,6 +225,20 @@ p {
     font-family: inherit;
 }
 
+.highlight {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 1em 0;
+}
+
+.highlight pre {
+    margin: 0;
+    width: max-content;
+    min-width: 100%;
+    padding-bottom: 6px;
+}
+
 /* Lists */
 ul, ol {
     color: rgb(200, 200, 200);
@@ -225,6 +247,7 @@ ul, ol {
 
 li {
     margin: 8px 0;
+    overflow-wrap: break-word;
 }
 
 /* Images and Comparisons */
@@ -246,8 +269,17 @@ li {
 /* Responsive Design */
 @media (max-width: 768px) {
     .container {
-        width: calc(100% - 32px);
+        width: calc(100% - 20px);
         padding: 15px;
+    }
+
+    .content {
+        margin-left: 0;
+        margin-right: 0;
+    }
+
+    .lanes {
+        grid-template-columns: 8.5rem repeat(var(--n, 6), 2.5rem);
     }
     
     .main-header h1 {
@@ -345,14 +377,14 @@ table tr:hover {
     background-color: #2a2a2a;
 }
 
-.lanes { display: grid; grid-template-columns: 10rem repeat(var(--n, 6), 2.5rem); gap: 4px; margin: 1.5rem 0; font-family: monospace; overflow-x: auto; }
+.lanes { display: grid; grid-template-columns: 10rem repeat(var(--n, 6), 2.5rem); gap: 4px; margin: 1.5rem 0; font-family: monospace; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
 .lanes .label { font-family: sans-serif; align-self: center; }
 .lanes .c { text-align: center; padding: 4px 0; border: 1px solid #8888; border-radius: 3px; }
 .lanes .ok   { background: #4c9; color: #111; }
 .lanes .bad  { background: #e66; color: #111; }
 .lanes .wild { background: #aaa; color: #111; }
-.eq { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; margin: 1.5rem 0; font-family: monospace; }
-.eq .g { display: flex; flex-direction: column; gap: 4px; }
+.eq { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; margin: 1.5rem 0; font-family: monospace; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+.eq .g { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
 .eq .t { font-family: sans-serif; font-size: .8rem; opacity: .7; }
 .eq .l { display: grid; grid-auto-flow: column; grid-auto-columns: 2.2rem; gap: 4px; }
 .eq .c { box-sizing: border-box; height: 1.8rem; line-height: calc(1.8rem - 2px); text-align: center; border: 1px solid #8888; border-radius: 3px; }
@@ -362,7 +394,7 @@ table tr:hover {
 .eq .wild { background: #aaa; color: #111; }
 
 .bench { width: 100%; border-collapse: collapse; margin: 1.5rem 0; background: transparent; font-variant-numeric: tabular-nums; }
-.bench th, .bench td { padding: .5rem .8rem; border: 1px solid #fff; background: transparent; }
+.bench th, .bench td { padding: .5rem .8rem; border: 1px solid #fff; background: transparent; white-space: nowrap; }
 .bench th { text-align: left; font-family: sans-serif; }
 .bench td { text-align: right; font-family: monospace; }
 .bench td:first-child { text-align: left; font-family: sans-serif; }
